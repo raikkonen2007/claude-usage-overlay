@@ -46,7 +46,7 @@
 
 > **참고:** 서명되지 않은 실행파일이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르세요.
 
-**필요한 것:** Windows 10/11 64비트, **[Claude Code](https://claude.com/claude-code)** (Claude Code가 저장해 둔 사용량을 읽어 옵니다)
+**필요한 것:** Windows 10/11 64비트, **[Claude Code](https://claude.com/claude-code)에 로그인한 상태** (Claude Code가 저장한 사용량과 로그인 토큰을 씁니다)
 
 ### 제거
 
@@ -82,12 +82,14 @@
 
 ## 데이터 출처
 
-- Claude Code는 사용량을 직접 조회해서 `~/.claude.json`에 저장해 둡니다. 이 프로그램은 **그 값을 10초마다 읽기만 하고, 서버에는 묻지 않습니다.**
-- 그래서 로그인 토큰을 쓰지 않고, 네트워크 요청도 보내지 않습니다. Claude Code의 조회 한도를 함께 쓰지 않으므로 Claude Code가 요청 제한(HTTP 429)에 걸리게 만들지도 않습니다.
-- 숫자는 **Claude Code가 사용량을 새로 조회할 때** 함께 바뀝니다. 마지막 조회가 5분보다 오래됐으면 창 아래에 "N분 전 기준"을 표시합니다.
+- 10초마다 먼저 **Claude Code가 저장해 둔 사용량**(`~/.claude.json`)을 읽습니다. 네트워크를 쓰지 않습니다.
+- 그 값이 **10분보다 오래됐을 때만** Anthropic 서버에 직접 조회합니다. 그래서 서버 요청은 **최대 10분에 1번**입니다.
+- 서버가 막으면(HTTP 429) **5분 → 10분 → 20분 → 최대 30분** 기다렸다가 다시 시도합니다. 그동안에도 마지막 숫자는 계속 보여 주고, 창 아래에 "N분 전 기준 · 요청 제한"을 표시합니다.
 - 초기화 시각이 지난 한도는 0%로 표시합니다.
+- 로그인 토큰은 매번 Claude Code의 저장 파일(`~/.claude/.credentials.json`)에서 새로 읽습니다. 토큰을 **직접 갱신하지 않으므로** Claude Code의 로그인 상태에 영향을 주지 않습니다. 토큰은 Anthropic 서버에만 보냅니다.
+- 사용량 조회는 메시지를 보내는 것이 아니라서 **사용량 한도(토큰)를 쓰지 않습니다.**
 
-> **주의:** Claude Code의 내부 캐시 형식에 기대고 있습니다. Claude Code가 형식을 바꾸면 동작하지 않을 수 있습니다.
+> **주의:** Anthropic이 공개하지 않은 내부 주소(`/api/oauth/usage`)와 Claude Code의 캐시 형식에 기대고 있습니다. 언제든 바뀌거나 막힐 수 있습니다.
 
 ## 설정
 
@@ -104,15 +106,21 @@
 ## FAQ
 
 <details>
-<summary>"사용량 정보 없음: Claude Code를 실행하세요"라고 나와요</summary>
+<summary>"토큰 만료: Claude Code를 한 번 실행하세요"라고 나와요</summary>
 
-Claude Code가 아직 사용량을 저장하지 않은 상태입니다. Claude Code를 실행해서 한 번 사용하면 저장되고, 오버레이도 10초 안에 숫자를 보여 줍니다.
+Claude Code의 로그인 토큰이 만료되었거나 로그인 정보가 없는 상태입니다. Claude Code를 한 번 실행하면 토큰이 갱신되고, 오버레이도 다음 조회부터 자동으로 다시 동작합니다.
 </details>
 
 <details>
-<summary>"N분 전 기준"이 계속 떠요</summary>
+<summary>"N분 전 기준 · 요청 제한"이 계속 떠요</summary>
 
-Claude Code가 그동안 사용량을 새로 조회하지 않았거나, Claude Code 쪽이 요청 제한에 걸려 있는 상태입니다. Claude Code를 쓰다 보면 갱신되고, 오버레이도 함께 바뀝니다. 정확한 현재 값은 claude.ai의 설정 → 사용량에서 볼 수 있습니다.
+같은 계정 토큰을 쓰는 Claude Code(터미널, VS Code, 데스크톱 앱)가 여러 개 떠 있으면 서버 조회 한도를 함께 나눠 씁니다. 오버레이는 대기 시간이 끝날 때마다 한 번씩만 다시 시도하니 기다리면 풀립니다. 작업 관리자에서 `ClaudeUsageOverlay.exe`가 하나만 실행 중인지도 확인하세요. 정확한 현재 값은 claude.ai의 설정 → 사용량에서 볼 수 있습니다.
+</details>
+
+<details>
+<summary>"조회 실패: HTTP 5xx"가 나와요</summary>
+
+Anthropic 서버의 일시적인 오류입니다. 자동으로 다시 시도합니다. 계속되면 내부 주소가 바뀌었을 수 있으니 [Issues](https://github.com/raikkonen2007/claude-usage-overlay/issues)에 남겨 주세요.
 </details>
 
 <details>
@@ -144,7 +152,7 @@ Python 3.10 이상이 필요합니다.
 ```
 src/ClaudeUsageOverlay/
 ├─ main.pyw          진입점
-├─ data/             Claude Code 사용량 캐시 읽기, 설정 저장
+├─ data/             사용량 읽기 (Claude Code 캐시, Anthropic 서버), 설정 저장
 ├─ ui/               ViewModel, 오버레이 창 (PySide6)
 └─ tests/            자체 테스트
 ```
@@ -165,4 +173,4 @@ src/ClaudeUsageOverlay/
 
 - [Python](https://www.python.org/) / [PySide6](https://doc.qt.io/qtforpython-6/) (Qt for Python)
 - [PyInstaller](https://pyinstaller.org/): 단일 실행파일 빌드
-- Claude Code의 사용량 캐시 (`~/.claude.json`, 비공식)
+- Claude Code의 사용량 캐시(`~/.claude.json`)와 Anthropic 사용량 조회 주소 (비공식)

@@ -1,5 +1,6 @@
 """
-ViewModel의 계산 함수(색 고르기, 남은 시간 글자)와 Claude Code 캐시 읽기를 확인하는 간단한 자체 테스트.
+ViewModel의 계산 함수(색 고르기, 남은 시간 글자), Claude Code 캐시 읽기, 서버 조회 간격과 요청 제한 대기를
+확인하는 간단한 자체 테스트.
 실행: python src/ClaudeUsageOverlay/tests/test_viewmodel.py  → "OK"가 나오면 통과.
 """
 import json
@@ -11,9 +12,7 @@ from datetime import datetime, timedelta, timezone
 # 어디서 실행하든 프로그램 폴더(src/ClaudeUsageOverlay)의 data, ui 패키지를 찾을 수 있게 한다.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from data import usage_api
-from data.usage_api import Limit, Usage
-from ui.viewmodel import GREEN, RED, YELLOW, OverlayViewModel, color_for, format_remaining
+from ui.viewmodel import GREEN, RED, YELLOW, color_for, format_remaining
 
 # 색 경계값 확인
 assert color_for(0) == GREEN
@@ -29,18 +28,13 @@ assert format_remaining(now + timedelta(days=2, hours=3, minutes=5), now) == "2�
 assert format_remaining(now + timedelta(hours=1, minutes=5), now) == "1시간 5분"
 assert format_remaining(now + timedelta(minutes=12), now) == "12분"
 assert format_remaining(now - timedelta(minutes=1), now) == "0분"  # 이미 지났으면 0분
-assert format_remaining(None, now) == "-"                          # 초기화 시각이 없으면 '-'
 
-# 한도 항목이나 초기화 시각이 비어(null) 있어도 0%로 읽는다
-lim = usage_api._parse_limit(None)
-assert lim.percent == 0.0 and lim.resets_at is None
-lim = usage_api._parse_limit({"utilization": 0, "utilization_precise": None, "resets_at": None})
-assert lim.percent == 0.0 and lim.resets_at is None
-assert usage_api._parse_limit({"utilization": 12, "resets_at": "2026-01-01T00:00:00+00:00"}).percent == 12.0
+from data import usage_api
+from ui.viewmodel import OverlayViewModel
 
 # 실제 ~/.claude.json과 같은 모양의 임시 파일로 캐시 읽기를 확인한다 (이 PC의 진짜 파일은 건드리지 않음)
 tmp = os.path.join(tempfile.mkdtemp(), ".claude.json")
-usage_api.CLAUDE_CONFIG_PATH = tmp
+real_config_path, usage_api.CLAUDE_CONFIG_PATH = usage_api.CLAUDE_CONFIG_PATH, tmp
 assert usage_api.read_cached_usage() is None                  # 파일이 없으면 None
 with open(tmp, "w", encoding="utf-8") as f:
     f.write("{ 깨진 json")
@@ -54,36 +48,131 @@ with open(tmp, "w", encoding="utf-8") as f:
             "seven_day": {"utilization": 2, "utilization_precise": 1.3,
                           "resets_at": "2026-01-07T00:00:00+00:00"},
         }}}, f)
-usage, fetched_at = usage_api.read_cached_usage()
-assert usage.five_hour.percent == 9.6 and usage.seven_day.percent == 1.3
-assert fetched_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
+cached_usage, cached_at = usage_api.read_cached_usage()
+assert cached_usage.five_hour.percent == 9.6 and cached_usage.seven_day.percent == 1.3
+assert cached_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
+usage_api.CLAUDE_CONFIG_PATH = real_config_path
 
-# ViewModel: 캐시 함수를 가짜로 바꿔 상황별 표시를 확인한다
+# 요청 제한(429) 대기: 서버 대신 가짜 함수를 끼워 넣어 확인한다 (실제 서버는 부르지 않음)
+
+
+def _limited():
+    raise usage_api.RateLimitedError()
+
+
+# 테스트가 이 PC의 실제 Claude Code 캐시(~/.claude.json)에 휘둘리지 않게 캐시는 "없음"으로 둔다
+usage_api.read_cached_usage = lambda: None
+usage_api.fetch_usage = _limited
+vm = OverlayViewModel()
+vm._refresh()
+assert vm._backoff_min == 5 and vm.status().startswith("요청 제한")
+vm._refresh()
+assert vm._backoff_min == 5               # 대기 중에는 서버에 다시 묻지 않는다
+vm._retry_at = None                       # 대기 시간이 지났다고 치고
+vm._refresh()
+assert vm._backoff_min == 10              # 또 걸리면 두 배
+vm._backoff_min, vm._retry_at = 20, None
+vm._refresh()
+assert vm._backoff_min == 30              # 최대 30분
+vm._retry_at = None
+
+
+def _fail():
+    raise OSError()
+
+
+usage_api.fetch_usage = _fail
+vm._refresh()
+assert vm._retry_at is None and vm.status() == "조회 실패: OSError"  # 다른 응답이 오면 대기 해제
+
+# 서버 오류는 상태 코드까지 보여준다
+import urllib.error
+
+
+def _http503():
+    raise urllib.error.HTTPError("u", 503, "x", {}, None)
+
+
+usage_api.fetch_usage = _http503
+vm._retry_at = None
+vm._refresh()
+assert vm.status() == "조회 실패: HTTP 503"
+
+# 조회 중에 새로고침을 또 누르면 두 번째 요청은 보내지 않는다
+import threading
+
+gate, calls = threading.Event(), []
+
+
+def _slow():
+    calls.append(1)
+    gate.wait(2)  # 첫 조회가 끝나지 않은 상태를 흉내
+    raise OSError()
+
+
+usage_api.fetch_usage = _slow
+vm = OverlayViewModel()
+vm.refresh_async()
+vm.refresh_async()
+vm.refresh_async()
+gate.set()
+for t in threading.enumerate():
+    if t is not threading.current_thread() and t.daemon:
+        t.join(3)
+assert len(calls) == 1 and not vm._busy   # 요청은 1번만, 끝나면 다시 조회 가능
+vm.refresh_async()
+for t in threading.enumerate():
+    if t is not threading.current_thread() and t.daemon:
+        t.join(3)
+assert len(calls) == 2
+
+# 서버가 한도 항목이나 초기화 시각을 비워(null) 보내도 0%, '-'로 보여준다
+lim = usage_api._parse_limit(None)
+assert lim.percent == 0.0 and lim.resets_at is None
+lim = usage_api._parse_limit({"utilization": 0, "utilization_precise": None, "resets_at": None})
+assert lim.percent == 0.0 and lim.resets_at is None
+assert usage_api._parse_limit({"utilization": 12, "resets_at": "2026-01-01T00:00:00+00:00"}).percent == 12.0
+assert format_remaining(None, now) == "-"
+
+# Claude Code 캐시가 새것이면 서버에 묻지 않고 캐시만 쓴다
+from data.usage_api import Limit, Usage
+
 real_now = datetime.now(timezone.utc)
 future = real_now + timedelta(hours=2)
 fresh = Usage(Limit(42.0, future), Limit(7.0, future + timedelta(days=3)))
-
-usage_api.read_cached_usage = lambda: None
-vm = OverlayViewModel()
-vm.refresh()
-assert vm.rows() == [] and vm.status().startswith("사용량 정보 없음")   # 캐시가 없을 때
-
+calls.clear()
+usage_api.fetch_usage = lambda: calls.append(1)
 usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=1))
-vm.refresh()
-assert vm.rows()[0][1] == 42.0 and vm.status() == ""                   # 새 캐시: 안내 없음
+vm = OverlayViewModel()
+vm._refresh()
+assert calls == [] and vm.rows()[0][1] == 42.0 and vm.status() == ""
 
-usage_api.read_cached_usage = lambda: None
-vm.refresh()
-assert vm.rows()[0][1] == 42.0                                        # 잠깐 못 읽어도 마지막 값 유지
+# 서버 조회 간격 10분: 9분 된 캐시는 서버에 묻지 않고, 11분 된 캐시면 묻는다
+usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=9))
+vm = OverlayViewModel()
+vm._refresh()
+assert calls == []
+usage_api.fetch_usage = lambda: (calls.append(1), fresh)[1]
+usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=11))
+vm = OverlayViewModel()
+vm._refresh()
+assert calls == [1] and vm.status() == ""          # 서버에서 새로 받았으니 'N분 전' 안내 없음
+vm._refresh()
+assert calls == [1]                                 # 방금 받았으니 10분 동안은 다시 묻지 않는다
 
+# 캐시가 10분보다 오래됐고 서버도 요청 제한이면: 숫자는 그대로 두고 'N분 전 기준 · 요청 제한'
 usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=12))
-vm.refresh()
-assert vm.status() == "12분 전 기준", vm.status()                       # 오래된 캐시: 몇 분 전 값인지 표시
+usage_api.fetch_usage = _limited
+vm = OverlayViewModel()
+vm._refresh()
+assert vm.rows()[0][1] == 42.0
+assert vm.status() == "12분 전 기준 · 요청 제한", vm.status()
 
 # 초기화 시각이 지난 한도는 옛 숫자 대신 0%, '-'
 past = Usage(Limit(80.0, real_now - timedelta(minutes=1)), Limit(7.0, future))
 usage_api.read_cached_usage = lambda: (past, real_now - timedelta(minutes=1))
-vm.refresh()
+vm = OverlayViewModel()
+vm._refresh()
 assert vm.rows()[0][1:] == (0.0, GREEN, "-") and vm.rows()[1][1] == 7.0
 
 print("OK")

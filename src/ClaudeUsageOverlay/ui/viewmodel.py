@@ -1,11 +1,13 @@
 """
 ViewModel: 화면(View)과 데이터(usage_api, settings_store) 사이의 중간 다리.
 
-- Claude Code가 저장해 둔 사용량을 읽어 온다 (서버에는 묻지 않음).
+- 사용량을 백그라운드 스레드로 가져와 화면이 멈추지 않게 한다.
 - 화면에 그대로 찍을 수 있는 글자/색/퍼센트로 바꿔 준다.
 - 창 위치와 '항상 위' 상태를 저장한다.
 화면 코드는 Qt만 알고, 이 파일은 Qt를 모른다.
 """
+import threading
+import urllib.error
 from datetime import datetime, timedelta, timezone
 
 from data import settings_store
@@ -14,8 +16,9 @@ from data import usage_api
 # 막대 색 기준: 70% 미만 초록, 90% 미만 노랑, 그 이상 빨강.
 GREEN, YELLOW, RED = "#4caf50", "#ffc107", "#f44336"
 
-# 사용량이 이 시간보다 오래됐으면 상태 줄에 'N분 전 기준'을 보여준다.
-STALE_AFTER = timedelta(minutes=5)
+# 사용량이 이 시간보다 오래됐을 때만 서버에 직접 묻는다 (= 서버 요청은 최대 10분에 1번).
+# 그 전에는 Claude Code가 저장해 둔 캐시만 읽어서 요청 제한(429)에 걸리지 않게 한다.
+STALE_AFTER = timedelta(minutes=10)
 
 
 def color_for(percent: float) -> str:
@@ -48,20 +51,80 @@ class OverlayViewModel:
 
     def __init__(self):
         self.settings = settings_store.load()
-        self._usage = None       # 마지막으로 읽은 사용량
-        self._fetched_at = None  # Claude Code가 그 사용량을 서버에서 조회한 시각
+        self._usage = None      # 마지막으로 얻은 사용량 (캐시든 서버든)
+        self._fetched_at = None # 그 사용량을 서버에서 조회한 시각
+        self._error = None      # 마지막 오류 문구 (성공하면 None)
+        self._retry_at = None   # 요청 제한(429)에 걸렸을 때 다시 물어봐도 되는 시각
+        self._backoff_min = 0   # 지금 기다리는 분 수 (걸릴 때마다 5→10→20→30분)
+        self._busy = False      # 조회가 진행 중인지 (같은 요청이 동시에 여러 번 나가는 것 방지)
+        self._lock = threading.Lock()
 
     # ---------- 사용량 ----------
-    def refresh(self) -> None:
-        """Claude Code가 저장해 둔 사용량을 읽는다. 로컬 파일(약 200KB)이라 바로 끝나서 스레드가 필요 없다.
-        파일이 잠깐 깨져 있으면(Claude Code가 쓰는 중) 마지막 값을 그대로 둔다."""
+    def refresh_async(self) -> None:
+        """사용량을 백그라운드에서 가져온다. 네트워크가 느려도 창이 굳지 않게 하려는 것.
+        이미 조회 중이면 같은 일을 또 하지 않는다."""
+        with self._lock:
+            if self._busy:
+                return
+            self._busy = True
+        threading.Thread(target=self._refresh, daemon=True).start()
+
+    def _refresh(self) -> None:
+        """캐시를 먼저 읽고, 그래도 오래됐을 때만 서버에 묻는다. 끝나면 반드시 _busy를 푼다."""
+        try:
+            self._load_cache()
+            if self._needs_fetch():
+                self._fetch()
+        finally:
+            with self._lock:
+                self._busy = False
+
+    def _load_cache(self) -> None:
+        """Claude Code가 저장해 둔 사용량이 지금 가진 것보다 새것이면 그걸로 바꾼다 (네트워크 안 씀)."""
         cached = usage_api.read_cached_usage()
-        if cached:
-            self._usage, self._fetched_at = cached
+        if not cached:
+            return
+        usage, fetched_at = cached
+        with self._lock:
+            if self._fetched_at is None or fetched_at > self._fetched_at:
+                self._usage, self._fetched_at, self._error = usage, fetched_at, None
+
+    def _needs_fetch(self) -> bool:
+        """서버에 물어야 하는지: 데이터가 10분보다 오래됐고, 요청 제한 대기 중이 아닐 때만."""
+        now = datetime.now(timezone.utc)
+        with self._lock:
+            if self._retry_at and now < self._retry_at:
+                return False
+            return self._fetched_at is None or now - self._fetched_at >= STALE_AFTER
+
+    def _fetch(self) -> None:
+        """서버에 직접 조회. 결과나 오류를 잠금 안에서 저장한다 (스레드 간 충돌 방지)."""
+        limited = False
+        try:
+            usage, error = usage_api.fetch_usage(), None
+        except usage_api.TokenExpiredError:
+            usage, error = None, "토큰 만료: Claude Code를 한 번 실행하세요"
+        except usage_api.RateLimitedError:
+            usage, error, limited = None, None, True
+        except urllib.error.HTTPError as e:  # 서버 오류: 원인을 알 수 있게 상태 코드를 보여준다
+            usage, error = None, f"조회 실패: HTTP {e.code}"
+        except Exception as e:  # 네트워크 끊김 등: 앱이 죽지 않고 화면에 알린다
+            usage, error = None, f"조회 실패: {type(e).__name__}"
+        with self._lock:
+            if limited:
+                # 걸릴 때마다 대기 시간을 두 배로 (최대 30분)
+                self._backoff_min = min(30, self._backoff_min * 2 or 5)
+                self._retry_at = datetime.now(timezone.utc) + timedelta(minutes=self._backoff_min)
+            else:
+                self._backoff_min, self._retry_at = 0, None
+            if usage:
+                self._usage, self._fetched_at = usage, datetime.now(timezone.utc)
+            self._error = error
 
     def rows(self) -> list:
         """화면에 그릴 줄 목록: (이름, 퍼센트, 색, 남은시간 글자). 아직 데이터가 없으면 빈 목록."""
-        usage = self._usage
+        with self._lock:
+            usage = self._usage
         if not usage:
             return []
         now = datetime.now(timezone.utc)
@@ -75,13 +138,21 @@ class OverlayViewModel:
         return rows
 
     def status(self) -> str:
-        """상태 줄 글자. 데이터가 없으면 안내, 5분보다 오래됐으면 'N분 전 기준', 아니면 빈 글자."""
-        if not self._usage:
-            return "사용량 정보 없음: Claude Code를 실행하세요"
+        """상태 줄 글자. 데이터가 있으면 숫자는 계속 보여주고, 오래됐을 때만 'N분 전 기준'과 이유를 덧붙인다."""
         now = datetime.now(timezone.utc)
-        if now - self._fetched_at >= STALE_AFTER:
-            return f"{format_remaining(now, self._fetched_at)} 전 기준"
-        return ""
+        with self._lock:
+            if not self._usage:
+                if self._retry_at:
+                    return f"요청 제한: {format_remaining(self._retry_at, now)} 후 재시도"
+                return self._error or "불러오는 중..."
+            parts = []
+            if now - self._fetched_at >= STALE_AFTER:
+                parts.append(f"{format_remaining(now, self._fetched_at)} 전 기준")
+            if self._retry_at:
+                parts.append("요청 제한")
+            elif self._error:
+                parts.append(self._error)
+            return " · ".join(parts)
 
     # ---------- 설정 ----------
     def toggle_topmost(self) -> bool:
