@@ -16,11 +16,11 @@ from data import usage_api
 # 막대 색 기준: 70% 미만 초록, 90% 미만 노랑, 그 이상 빨강.
 GREEN, YELLOW, RED = "#4caf50", "#ffc107", "#f44336"
 
-# 사용량이 이 시간보다 오래됐을 때만 서버에 직접 묻는다 (= 서버 요청은 최대 10분에 1번).
+# 사용량이 이 시간보다 오래됐을 때만 서버에 직접 묻는다 (= 서버 요청은 최대 5분에 1번).
 # 그 전에는 Claude Code가 저장해 둔 캐시만 읽어서 요청 제한(429)에 걸리지 않게 한다.
-STALE_AFTER = timedelta(minutes=10)
+STALE_AFTER = timedelta(minutes=5)
 
-# 사용자가 "지금 새로고침"을 눌러 10분 간격을 건너뛰는 것은 1분에 1번까지만 허용한다 (연타로 막히지 않게).
+# 사용자가 "지금 새로고침"을 눌러 5분 간격을 건너뛰는 것은 1분에 1번까지만 허용한다 (연타로 막히지 않게).
 MANUAL_GAP = timedelta(minutes=1)
 
 
@@ -66,7 +66,7 @@ class OverlayViewModel:
     # ---------- 사용량 ----------
     def refresh_async(self, force: bool = False) -> None:
         """사용량을 백그라운드에서 가져온다. 네트워크가 느려도 창이 굳지 않게 하려는 것.
-        force=True는 "지금 새로고침" 메뉴용: 10분 간격을 건너뛰고 바로 서버에 묻는다.
+        force=True는 "지금 새로고침" 메뉴용: 5분 간격을 건너뛰고 바로 서버에 묻는다.
         이미 조회 중이면 같은 일을 또 하지 않는다."""
         with self._lock:
             if self._busy:
@@ -98,7 +98,7 @@ class OverlayViewModel:
         """서버에 물어야 하는지 판단한다.
         - 요청 제한(429) 대기 중이면: 직접 요청이라도 묻지 않는다.
         - 직접 요청(force)이면: 마지막 직접 요청에서 1분이 지났을 때만 바로 묻는다.
-        - 그 밖에는: 데이터가 10분보다 오래됐을 때만 묻는다."""
+        - 그 밖에는: 데이터가 5분보다 오래됐을 때만 묻는다."""
         now = datetime.now(timezone.utc)
         with self._lock:
             if self._retry_at and now < self._retry_at:
