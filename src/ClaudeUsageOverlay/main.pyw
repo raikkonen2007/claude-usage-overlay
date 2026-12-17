@@ -10,8 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PySide6.QtWidgets import QApplication
 
-from overlay_view import OverlayView
-from viewmodel import OverlayViewModel
+from ui.overlay_view import OverlayView
+from ui.viewmodel import OverlayViewModel
 
 
 def main():

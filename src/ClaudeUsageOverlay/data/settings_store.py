@@ -6,7 +6,10 @@ import json
 import os
 
 # 프로그램 폴더 옆에 settings.json을 둔다.
-SETTINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
+# %AppData%\ClaudeUsageOverlay\settings.json 에 둔다.
+# exe로 실행하면 프로그램 폴더가 매번 임시 폴더로 풀리므로, 코드 옆에 두면 설정이 사라지기 때문.
+SETTINGS_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "ClaudeUsageOverlay")
+SETTINGS_PATH = os.path.join(SETTINGS_DIR, "settings.json")
 
 # 처음 실행하거나 파일이 깨졌을 때 쓰는 기본값.
 # alpha = 배경 불투명도(0~1), text_color = "white" 또는 "black", scale = 화면 배율
@@ -25,6 +28,7 @@ def load() -> dict:
 def save(settings: dict) -> None:
     """설정을 파일에 쓴다. 쓰기에 실패해도 프로그램은 계속 돌아가게 무시한다."""
     try:
+        os.makedirs(SETTINGS_DIR, exist_ok=True)  # 처음 저장할 때 폴더가 없으면 만든다
         with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
             json.dump(settings, f)
     except OSError:

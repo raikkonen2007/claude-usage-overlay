@@ -10,8 +10,8 @@ import threading
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
-import settings_store
-import usage_api
+from data import settings_store
+from data import usage_api
 
 # 막대 색 기준: 70% 미만 초록, 90% 미만 노랑, 그 이상 빨강.
 GREEN, YELLOW, RED = "#4caf50", "#ffc107", "#f44336"

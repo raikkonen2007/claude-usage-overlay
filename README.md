@@ -1,43 +1,175 @@
-# Claude 사용량 오버레이
+<h1 align="center">ClaudeUsageOverlay</h1>
 
-Claude 요금제의 **5시간 한도**와 **주간 한도** 사용률을 화면 위에 작은 반투명 창으로 띄워 주는 Windows용 프로그램입니다.
+<p align="center">Claude 요금제의 <b>5시간 한도</b>와 <b>주간 한도</b> 사용률을 화면 위에 띄워 주는 Windows용 오버레이<br><i>한도에 얼마나 가까운지, 언제 초기화되는지 작업하면서 한눈에 볼 수 있습니다.</i></p>
 
-## 필요한 것
+<p align="center">
+  <a href="https://github.com/raikkonen2007/claude-usage-overlay/releases/latest/download/ClaudeUsageOverlay-win-x64.zip"><img src="https://img.shields.io/badge/Download-ClaudeUsageOverlay-green.svg?style=flat&logo=download" alt="Download"/></a>
+  <a href="https://github.com/raikkonen2007/claude-usage-overlay/releases/latest"><img src="https://img.shields.io/github/v/release/raikkonen2007/claude-usage-overlay?style=flat" alt="Release"/></a>
+  <a href="https://github.com/raikkonen2007/claude-usage-overlay/actions/workflows/build.yml"><img src="https://github.com/raikkonen2007/claude-usage-overlay/actions/workflows/build.yml/badge.svg" alt="Build"/></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?style=flat&logo=windows" alt="Platform"/>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white" alt="Python"/>
+</p>
 
-- Windows 10 이상
-- Python 3.10 이상
-- [Claude Code](https://claude.com/claude-code)에 로그인한 상태 (`~/.claude/.credentials.json`의 토큰을 그대로 씁니다)
+---
 
-## 설치와 실행
+## 목차
 
-```
-pip install -r requirements.txt
-```
+- [주요 기능](#주요-기능)
+- [설치 및 제거](#설치-및-제거)
+- [사용법](#사용법)
+- [요청 제한과 로그인](#요청-제한과-로그인)
+- [설정](#설정)
+- [FAQ](#faq)
+- [빌드 및 배포](#빌드-및-배포)
+- [사용한 구성 요소](#사용한-구성-요소)
 
-`main.pyw`를 더블클릭하면 콘솔 창 없이 실행됩니다.
+## 주요 기능
+
+- **5시간·주간 한도 표시**: 사용률 막대와 초기화까지 남은 시간
+- **색으로 경고**: 70% 미만 초록, 70~90% 노랑, 90% 이상 빨강
+- **배경만 반투명**: 슬라이더로 배경 투명도를 0~100% 조절해도 글자와 막대는 선명하게 유지
+- **글자색 전환**: 흰색/검은색 (배경색도 함께 바뀜)
+- **항상 위**: 핀 버튼으로 켜고 끄기
+- **전체 확대/축소**: 오른쪽 아래 모서리를 끌어 0.6~3배
+- **위치·설정 기억**: 다음 실행 때 같은 자리, 같은 모양으로 표시
+- 단일 실행파일, 설치 불필요, 작업 표시줄을 차지하지 않음
+
+## 설치 및 제거
+
+### 설치
+
+1. 아래 중 하나를 받습니다.
+   - **[`ClaudeUsageOverlay-win-x64.zip`](https://github.com/raikkonen2007/claude-usage-overlay/releases/latest/download/ClaudeUsageOverlay-win-x64.zip)** (약 45MB): 최신 빌드입니다. Python 없이 실행됩니다.
+   - **[Releases](https://github.com/raikkonen2007/claude-usage-overlay/releases)**: 버전별 배포판입니다.
+2. 원하는 폴더에 압축을 풉니다.
+3. `ClaudeUsageOverlay.exe`를 실행합니다.
+
+> **참고:** 서명되지 않은 실행파일이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르세요.
+
+**필요한 것:** Windows 10/11 64비트, **[Claude Code](https://claude.com/claude-code)에 로그인한 상태** (Claude Code가 저장한 로그인 토큰을 그대로 씁니다)
+
+### 제거
+
+포터블 프로그램이므로 폴더를 지우면 됩니다.
+
+> **참고:** 설정은 `%AppData%\ClaudeUsageOverlay`에 있습니다. 완전히 지우려면 이 폴더도 삭제하세요.
 
 ## 사용법
 
-| 동작 | 방법 |
+1. 실행하면 화면 왼쪽 위에 작은 창이 뜨고, 바로 사용량을 불러옵니다.
+2. 창을 원하는 자리로 끌어다 놓습니다. 위치는 저장됩니다.
+3. 끝낼 때는 창을 우클릭하고 **종료**를 누릅니다.
+
+| 동작 | 기능 |
 |---|---|
-| 창 옮기기 | 창 아무 곳이나 끌기 |
-| 전체 확대/축소 | 오른쪽 아래 모서리 끌기 (0.6~3배) |
-| 배경 투명도 | 맨 위 슬라이더 (글자는 그대로 선명) |
-| 글자색 흰색/검은색 | `A` 버튼 |
-| 항상 위 켜기/끄기 | 핀 버튼 |
-| 새로고침 / 종료 | 우클릭 메뉴 |
+| 창 아무 곳이나 끌기 | 창 옮기기 |
+| 오른쪽 아래 모서리 끌기 | 전체 확대/축소 (0.6~3배) |
+| 맨 위 슬라이더 | 배경 투명도 (마우스를 올리면 손잡이가 보임) |
+| `A` 버튼 | 글자색 흰색 ↔ 검은색 |
+| 핀 버튼 | 항상 위 켜기/끄기 |
+| 우클릭 | 지금 새로고침 / 종료 |
 
-설정은 같은 폴더의 `settings.json`에 저장됩니다.
+<details>
+<summary>막대 색상</summary>
 
-## 알아 둘 점
+| 색 | 의미 |
+|---|---|
+| 초록 | 70% 미만 |
+| 노랑 | 70% 이상 90% 미만 |
+| 빨강 | 90% 이상 |
 
-- 사용량은 Anthropic이 공개하지 않은 내부 주소(`/api/oauth/usage`)로 가져옵니다. 언제든 바뀌거나 막힐 수 있습니다.
-- 60초마다 조회합니다. 요청 제한(429)에 걸리면 5분부터 최대 30분까지 기다렸다가 다시 시도합니다.
-- 토큰이 만료되면 Claude Code를 한 번 실행해 주세요. 이 프로그램은 토큰을 직접 갱신하지 않습니다.
-- 토큰은 Anthropic 서버에만 보내고 다른 곳으로 보내지 않습니다.
+</details>
 
-## 테스트
+## 요청 제한과 로그인
+
+- 사용량은 **60초마다** 조회합니다.
+- 너무 자주 조회해서 서버가 막으면(HTTP 429) **5분 → 10분 → 20분 → 최대 30분** 기다렸다가 다시 시도하고, 창에 "요청 제한: N분 후 재시도"를 표시합니다.
+- 조회가 진행 중일 때 새로고침을 또 누르면 요청을 다시 보내지 않습니다.
+- 로그인 토큰은 매번 Claude Code의 저장 파일(`~/.claude/.credentials.json`)에서 새로 읽습니다. 이 프로그램은 토큰을 **직접 갱신하지 않으므로** Claude Code의 로그인 상태에 영향을 주지 않습니다.
+- 토큰은 Anthropic 서버에만 보내고, 다른 곳으로 보내지 않습니다.
+
+> **주의:** 사용량은 Anthropic이 공개하지 않은 내부 주소(`/api/oauth/usage`)에서 가져옵니다. 언제든 바뀌거나 막힐 수 있습니다.
+
+## 설정
+
+모든 항목은 창에서 바로 바꿀 수 있고, `%AppData%\ClaudeUsageOverlay\settings.json`에 저장됩니다.
+
+| 항목 | 기본값 | 설명 |
+|---|---|---|
+| `x` / `y` | 40 / 40 | 창 위치 (화면 밖이면 주 모니터 왼쪽 위로 되돌림) |
+| `topmost` | true | 항상 위 |
+| `alpha` | 0.85 | 배경 불투명도 (0~1) |
+| `text_color` | `white` | 글자색 (`white` / `black`) |
+| `scale` | 1.0 | 화면 배율 (0.6~3.0) |
+
+## FAQ
+
+<details>
+<summary>"토큰 만료: Claude Code를 한 번 실행하세요"라고 나와요</summary>
+
+Claude Code의 로그인 토큰이 만료되었거나 로그인 정보가 없는 상태입니다. Claude Code를 한 번 실행하면 토큰이 갱신되고, 오버레이도 다음 조회부터 자동으로 다시 동작합니다.
+</details>
+
+<details>
+<summary>"요청 제한: N분 후 재시도"가 계속 떠요</summary>
+
+같은 계정으로 조회하는 프로그램이 여러 개 떠 있을 수 있습니다. 작업 관리자에서 `ClaudeUsageOverlay.exe`가 하나만 실행 중인지 확인하세요.
+</details>
+
+<details>
+<summary>"조회 실패: HTTP 5xx"가 나와요</summary>
+
+Anthropic 서버의 일시적인 오류입니다. 60초마다 자동으로 다시 시도합니다. 계속되면 내부 주소가 바뀌었을 수 있으니 [Issues](https://github.com/raikkonen2007/claude-usage-overlay/issues)에 남겨 주세요.
+</details>
+
+<details>
+<summary>창이 안 보여요</summary>
+
+모니터 구성이 바뀌어 저장된 위치가 화면 밖이면 자동으로 주 모니터 왼쪽 위로 옮깁니다. 그래도 안 보이면 `%AppData%\ClaudeUsageOverlay\settings.json`을 지우고 다시 실행하세요.
+</details>
+
+<details>
+<summary>배경을 0%로 내렸더니 창을 잡기 어려워요</summary>
+
+배경이 완전히 투명해도 글자, 막대, 버튼 위를 잡으면 끌 수 있습니다. 슬라이더를 다시 올려 주세요.
+</details>
+
+## 빌드 및 배포
+
+```bash
+pip install -r src/ClaudeUsageOverlay/requirements.txt pyinstaller
+python src/ClaudeUsageOverlay/main.pyw                      # 바로 실행
+python src/ClaudeUsageOverlay/tests/test_viewmodel.py       # 테스트
+pyinstaller --onefile --windowed --name ClaudeUsageOverlay --paths src/ClaudeUsageOverlay src/ClaudeUsageOverlay/main.pyw
+```
+
+Python 3.10 이상이 필요합니다.
+
+<details>
+<summary>폴더 구성</summary>
 
 ```
-python test_viewmodel.py
+src/ClaudeUsageOverlay/
+├─ main.pyw          진입점
+├─ data/             사용량 조회 (Anthropic 서버), 설정 저장
+├─ ui/               ViewModel, 오버레이 창 (PySide6)
+└─ tests/            자체 테스트
 ```
+
+</details>
+
+새 버전은 GitHub Actions가 빌드해서 [Releases](https://github.com/raikkonen2007/claude-usage-overlay/releases)에 올립니다.
+
+- **웹에서:** [Actions → Release](https://github.com/raikkonen2007/claude-usage-overlay/actions/workflows/release.yml) → **Run workflow** → 버전(예: `v0.1.1`) 입력 → 실행
+- **명령줄에서:**
+
+  ```bash
+  git tag v0.1.1
+  git push origin v0.1.1
+  ```
+
+## 사용한 구성 요소
+
+- [Python](https://www.python.org/) / [PySide6](https://doc.qt.io/qtforpython-6/) (Qt for Python)
+- [PyInstaller](https://pyinstaller.org/): 단일 실행파일 빌드
+- Claude Code OAuth 토큰과 Anthropic 사용량 조회 주소 (비공식)

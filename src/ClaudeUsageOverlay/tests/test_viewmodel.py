@@ -1,10 +1,15 @@
 """
 ViewModel의 계산 함수(색 고르기, 남은 시간 글자)와 요청 제한 대기를 확인하는 간단한 자체 테스트.
-실행: python test_viewmodel.py  → "OK"가 나오면 통과.
+실행: python src/ClaudeUsageOverlay/tests/test_viewmodel.py  → "OK"가 나오면 통과.
 """
+import os
+import sys
 from datetime import datetime, timedelta, timezone
 
-from viewmodel import GREEN, RED, YELLOW, color_for, format_remaining
+# 어디서 실행하든 프로그램 폴더(src/ClaudeUsageOverlay)의 data, ui 패키지를 찾을 수 있게 한다.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from ui.viewmodel import GREEN, RED, YELLOW, color_for, format_remaining
 
 # 색 경계값 확인
 assert color_for(0) == GREEN
@@ -22,8 +27,8 @@ assert format_remaining(now + timedelta(minutes=12), now) == "12분"
 assert format_remaining(now - timedelta(minutes=1), now) == "0분"  # 이미 지났으면 0분
 
 # 요청 제한(429) 대기: 서버 대신 가짜 함수를 끼워 넣어 확인한다 (실제 서버는 부르지 않음)
-import usage_api
-from viewmodel import OverlayViewModel
+from data import usage_api
+from ui.viewmodel import OverlayViewModel
 
 
 def _limited():

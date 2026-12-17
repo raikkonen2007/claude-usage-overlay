@@ -1,0 +1,28 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install -r src/ClaudeUsageOverlay/requirements.txt pyinstaller
+
+      - name: Test
+        run: python src/ClaudeUsageOverlay/tests/test_viewmodel.py
+
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --onefile --windowed --name ClaudeUsageOverlay
+          --paths src/ClaudeUsageOverlay --distpath out --workpath out/build --specpath out
+          src/ClaudeUsageOverlay/main.pyw
