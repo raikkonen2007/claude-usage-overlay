@@ -35,15 +35,21 @@ def _limited():
     raise usage_api.RateLimitedError()
 
 
+# 테스트가 이 PC의 실제 Claude Code 캐시(~/.claude.json)에 휘둘리지 않게 캐시는 "없음"으로 둔다
+usage_api.read_cached_usage = lambda: None
 usage_api.fetch_usage = _limited
 vm = OverlayViewModel()
 vm._refresh()
 assert vm._backoff_min == 5 and vm.status().startswith("요청 제한")
 vm._refresh()
+assert vm._backoff_min == 5               # 대기 중에는 서버에 다시 묻지 않는다
+vm._retry_at = None                       # 대기 시간이 지났다고 치고
+vm._refresh()
 assert vm._backoff_min == 10              # 또 걸리면 두 배
-vm._backoff_min = 20
+vm._backoff_min, vm._retry_at = 20, None
 vm._refresh()
 assert vm._backoff_min == 30              # 최대 30분
+vm._retry_at = None
 
 
 def _fail():
@@ -63,6 +69,7 @@ def _http503():
 
 
 usage_api.fetch_usage = _http503
+vm._retry_at = None
 vm._refresh()
 assert vm.status() == "조회 실패: HTTP 503"
 
@@ -101,5 +108,33 @@ lim = usage_api._parse_limit({"utilization": 0, "utilization_precise": None, "re
 assert lim.percent == 0.0 and lim.resets_at is None
 assert usage_api._parse_limit({"utilization": 12, "resets_at": "2026-01-01T00:00:00+00:00"}).percent == 12.0
 assert format_remaining(None, now) == "-"
+
+# Claude Code 캐시가 새것이면 서버에 묻지 않고 캐시만 쓴다
+from data.usage_api import Limit, Usage
+
+real_now = datetime.now(timezone.utc)
+future = real_now + timedelta(hours=2)
+fresh = Usage(Limit(42.0, future), Limit(7.0, future + timedelta(days=3)))
+calls.clear()
+usage_api.fetch_usage = lambda: calls.append(1)
+usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=1))
+vm = OverlayViewModel()
+vm._refresh()
+assert calls == [] and vm.rows()[0][1] == 42.0 and vm.status() == ""
+
+# 캐시가 5분보다 오래됐고 서버도 요청 제한이면: 숫자는 그대로 두고 'N분 전 기준 · 요청 제한'
+usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=12))
+usage_api.fetch_usage = _limited
+vm = OverlayViewModel()
+vm._refresh()
+assert vm.rows()[0][1] == 42.0
+assert vm.status() == "12분 전 기준 · 요청 제한", vm.status()
+
+# 초기화 시각이 지난 한도는 옛 숫자 대신 0%, '-'
+past = Usage(Limit(80.0, real_now - timedelta(minutes=1)), Limit(7.0, future))
+usage_api.read_cached_usage = lambda: (past, real_now - timedelta(minutes=1))
+vm = OverlayViewModel()
+vm._refresh()
+assert vm.rows()[0][1:] == (0.0, GREEN, "-") and vm.rows()[1][1] == 7.0
 
 print("OK")

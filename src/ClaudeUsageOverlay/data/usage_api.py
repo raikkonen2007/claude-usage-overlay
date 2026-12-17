@@ -1,20 +1,24 @@
 """
-데이터 계층: Claude 계정의 요금제 사용량을 Anthropic 서버에서 가져오는 파일.
+데이터 계층: Claude 계정의 요금제 사용량을 가져오는 파일. 두 가지 방법이 있다.
 
-Claude Code가 로그인할 때 저장해 둔 토큰(~/.claude/.credentials.json)을 그대로 빌려 쓴다.
-토큰을 직접 갱신하지는 않는다. 갱신하면 Claude Code 쪽 로그인이 풀릴 수 있기 때문이다.
+1) read_cached_usage: Claude Code가 직접 조회해서 ~/.claude.json에 저장해 둔 값을 읽는다.
+   네트워크를 쓰지 않으므로 요청 제한(429)에 걸리지 않는다. 먼저 이걸 쓴다.
+2) fetch_usage: Anthropic 서버에 직접 묻는다. 캐시가 오래됐을 때만 쓴다.
+   Claude Code가 로그인할 때 저장해 둔 토큰(~/.claude/.credentials.json)을 그대로 빌려 쓴다.
+   토큰을 직접 갱신하지는 않는다. 갱신하면 Claude Code 쪽 로그인이 풀릴 수 있기 때문이다.
 """
 import json
 import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Optional, Tuple
 
-# shortcut: 비공식 엔드포인트라 Anthropic이 바꾸면 깨진다, 그때 주소/응답 형식만 이 파일에서 고치면 된다.
+# shortcut: 비공식 엔드포인트·캐시 형식이라 Anthropic이 바꾸면 깨진다, 그때 이 파일만 고치면 된다.
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CREDENTIALS_PATH = os.path.expanduser("~/.claude/.credentials.json")
+CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
 
 
 class TokenExpiredError(Exception):
@@ -80,7 +84,24 @@ def fetch_usage() -> Usage:
         if e.code == 429:
             raise RateLimitedError("요청 제한") from e
         raise
+    return _parse_usage(data)
+
+
+def _parse_usage(data: dict) -> Usage:
+    """서버 응답(또는 같은 모양의 캐시)을 Usage로 바꾼다."""
     return Usage(
         five_hour=_parse_limit(data.get("five_hour")),
         seven_day=_parse_limit(data.get("seven_day")),
     )
+
+
+def read_cached_usage() -> Optional[Tuple[Usage, datetime]]:
+    """Claude Code가 ~/.claude.json에 저장해 둔 사용량과 그 조회 시각을 읽는다.
+    파일이 없거나, 항목이 없거나, Claude Code가 쓰는 도중이라 깨져 있으면 None."""
+    try:
+        with open(CLAUDE_CONFIG_PATH, encoding="utf-8") as f:
+            cached = json.load(f)["cachedUsageUtilization"]
+        fetched_at = datetime.fromtimestamp(cached["fetchedAtMs"] / 1000, timezone.utc)
+        return _parse_usage(cached["utilization"]), fetched_at
+    except (OSError, KeyError, TypeError, ValueError):
+        return None

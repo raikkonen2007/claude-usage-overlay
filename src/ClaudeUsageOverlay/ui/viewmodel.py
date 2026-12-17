@@ -16,6 +16,10 @@ from data import usage_api
 # 막대 색 기준: 70% 미만 초록, 90% 미만 노랑, 그 이상 빨강.
 GREEN, YELLOW, RED = "#4caf50", "#ffc107", "#f44336"
 
+# 사용량이 이 시간보다 오래됐을 때만 서버에 직접 묻는다.
+# 그 전에는 Claude Code가 저장해 둔 캐시만 읽어서 요청 제한(429)에 걸리지 않게 한다.
+STALE_AFTER = timedelta(minutes=5)
+
 
 def color_for(percent: float) -> str:
     """사용률에 맞는 막대 색을 고른다."""
@@ -47,7 +51,8 @@ class OverlayViewModel:
 
     def __init__(self):
         self.settings = settings_store.load()
-        self._usage = None      # 마지막으로 성공한 사용량
+        self._usage = None      # 마지막으로 얻은 사용량 (캐시든 서버든)
+        self._fetched_at = None # 그 사용량을 서버에서 조회한 시각
         self._error = None      # 마지막 오류 문구 (성공하면 None)
         self._retry_at = None   # 요청 제한(429)에 걸렸을 때 다시 물어봐도 되는 시각
         self._backoff_min = 0   # 지금 기다리는 분 수 (걸릴 때마다 5→10→20→30분)
@@ -57,15 +62,43 @@ class OverlayViewModel:
     # ---------- 사용량 ----------
     def refresh_async(self) -> None:
         """사용량을 백그라운드에서 가져온다. 네트워크가 느려도 창이 굳지 않게 하려는 것.
-        이미 조회 중이거나 요청 제한 대기 중이면 서버를 더 자극하지 않도록 아무것도 하지 않는다."""
+        이미 조회 중이면 같은 일을 또 하지 않는다."""
         with self._lock:
-            if self._busy or (self._retry_at and datetime.now(timezone.utc) < self._retry_at):
+            if self._busy:
                 return
             self._busy = True
         threading.Thread(target=self._refresh, daemon=True).start()
 
     def _refresh(self) -> None:
-        """실제 조회. 결과나 오류를 잠금 안에서 저장한다 (스레드 간 충돌 방지)."""
+        """캐시를 먼저 읽고, 그래도 오래됐을 때만 서버에 묻는다. 끝나면 반드시 _busy를 푼다."""
+        try:
+            self._load_cache()
+            if self._needs_fetch():
+                self._fetch()
+        finally:
+            with self._lock:
+                self._busy = False
+
+    def _load_cache(self) -> None:
+        """Claude Code가 저장해 둔 사용량이 지금 가진 것보다 새것이면 그걸로 바꾼다 (네트워크 안 씀)."""
+        cached = usage_api.read_cached_usage()
+        if not cached:
+            return
+        usage, fetched_at = cached
+        with self._lock:
+            if self._fetched_at is None or fetched_at > self._fetched_at:
+                self._usage, self._fetched_at, self._error = usage, fetched_at, None
+
+    def _needs_fetch(self) -> bool:
+        """서버에 물어야 하는지: 데이터가 5분보다 오래됐고, 요청 제한 대기 중이 아닐 때만."""
+        now = datetime.now(timezone.utc)
+        with self._lock:
+            if self._retry_at and now < self._retry_at:
+                return False
+            return self._fetched_at is None or now - self._fetched_at >= STALE_AFTER
+
+    def _fetch(self) -> None:
+        """서버에 직접 조회. 결과나 오류를 잠금 안에서 저장한다 (스레드 간 충돌 방지)."""
         limited = False
         try:
             usage, error = usage_api.fetch_usage(), None
@@ -78,7 +111,6 @@ class OverlayViewModel:
         except Exception as e:  # 네트워크 끊김 등: 앱이 죽지 않고 화면에 알린다
             usage, error = None, f"조회 실패: {type(e).__name__}"
         with self._lock:
-            self._busy = False
             if limited:
                 # 걸릴 때마다 대기 시간을 두 배로 (최대 30분)
                 self._backoff_min = min(30, self._backoff_min * 2 or 5)
@@ -86,7 +118,7 @@ class OverlayViewModel:
             else:
                 self._backoff_min, self._retry_at = 0, None
             if usage:
-                self._usage = usage
+                self._usage, self._fetched_at = usage, datetime.now(timezone.utc)
             self._error = error
 
     def rows(self) -> list:
@@ -96,20 +128,31 @@ class OverlayViewModel:
         if not usage:
             return []
         now = datetime.now(timezone.utc)
-        return [
-            (name, lim.percent, color_for(lim.percent), format_remaining(lim.resets_at, now))
-            for name, lim in (("5시간", usage.five_hour), ("주간", usage.seven_day))
-        ]
+        rows = []
+        for name, lim in (("5시간", usage.five_hour), ("주간", usage.seven_day)):
+            # 초기화 시각이 이미 지났으면 그 한도는 0부터 다시 시작한 것이므로 옛 숫자 대신 0%로 보여준다
+            if lim.resets_at is not None and lim.resets_at <= now:
+                rows.append((name, 0.0, color_for(0), "-"))
+            else:
+                rows.append((name, lim.percent, color_for(lim.percent), format_remaining(lim.resets_at, now)))
+        return rows
 
     def status(self) -> str:
-        """오류가 있으면 오류 문구, 없으면 빈 글자. 요청 제한 중이면 남은 대기 시간을 보여준다."""
+        """상태 줄 글자. 데이터가 있으면 숫자는 계속 보여주고, 오래됐을 때만 'N분 전 기준'과 이유를 덧붙인다."""
+        now = datetime.now(timezone.utc)
         with self._lock:
+            if not self._usage:
+                if self._retry_at:
+                    return f"요청 제한: {format_remaining(self._retry_at, now)} 후 재시도"
+                return self._error or "불러오는 중..."
+            parts = []
+            if now - self._fetched_at >= STALE_AFTER:
+                parts.append(f"{format_remaining(now, self._fetched_at)} 전 기준")
             if self._retry_at:
-                left = format_remaining(self._retry_at, datetime.now(timezone.utc))
-                return f"요청 제한: {left} 후 재시도"
-            if self._error:
-                return self._error
-            return "" if self._usage else "불러오는 중..."
+                parts.append("요청 제한")
+            elif self._error:
+                parts.append(self._error)
+            return " · ".join(parts)
 
     # ---------- 설정 ----------
     def toggle_topmost(self) -> bool:
