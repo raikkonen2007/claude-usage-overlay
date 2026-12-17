@@ -20,6 +20,9 @@ GREEN, YELLOW, RED = "#4caf50", "#ffc107", "#f44336"
 # 그 전에는 Claude Code가 저장해 둔 캐시만 읽어서 요청 제한(429)에 걸리지 않게 한다.
 STALE_AFTER = timedelta(minutes=10)
 
+# 사용자가 "지금 새로고침"을 눌러 10분 간격을 건너뛰는 것은 1분에 1번까지만 허용한다 (연타로 막히지 않게).
+MANUAL_GAP = timedelta(minutes=1)
+
 
 def color_for(percent: float) -> str:
     """사용률에 맞는 막대 색을 고른다."""
@@ -57,23 +60,25 @@ class OverlayViewModel:
         self._retry_at = None   # 요청 제한(429)에 걸렸을 때 다시 물어봐도 되는 시각
         self._backoff_min = 0   # 지금 기다리는 분 수 (걸릴 때마다 5→10→20→30분)
         self._busy = False      # 조회가 진행 중인지 (같은 요청이 동시에 여러 번 나가는 것 방지)
+        self._last_forced = None  # "지금 새로고침"으로 서버에 마지막으로 물은 시각
         self._lock = threading.Lock()
 
     # ---------- 사용량 ----------
-    def refresh_async(self) -> None:
+    def refresh_async(self, force: bool = False) -> None:
         """사용량을 백그라운드에서 가져온다. 네트워크가 느려도 창이 굳지 않게 하려는 것.
+        force=True는 "지금 새로고침" 메뉴용: 10분 간격을 건너뛰고 바로 서버에 묻는다.
         이미 조회 중이면 같은 일을 또 하지 않는다."""
         with self._lock:
             if self._busy:
                 return
             self._busy = True
-        threading.Thread(target=self._refresh, daemon=True).start()
+        threading.Thread(target=self._refresh, args=(force,), daemon=True).start()
 
-    def _refresh(self) -> None:
-        """캐시를 먼저 읽고, 그래도 오래됐을 때만 서버에 묻는다. 끝나면 반드시 _busy를 푼다."""
+    def _refresh(self, force: bool = False) -> None:
+        """캐시를 먼저 읽고, 그래도 오래됐거나 사용자가 직접 요청했을 때만 서버에 묻는다. 끝나면 반드시 _busy를 푼다."""
         try:
             self._load_cache()
-            if self._needs_fetch():
+            if self._needs_fetch(force):
                 self._fetch()
         finally:
             with self._lock:
@@ -89,12 +94,18 @@ class OverlayViewModel:
             if self._fetched_at is None or fetched_at > self._fetched_at:
                 self._usage, self._fetched_at, self._error = usage, fetched_at, None
 
-    def _needs_fetch(self) -> bool:
-        """서버에 물어야 하는지: 데이터가 10분보다 오래됐고, 요청 제한 대기 중이 아닐 때만."""
+    def _needs_fetch(self, force: bool = False) -> bool:
+        """서버에 물어야 하는지 판단한다.
+        - 요청 제한(429) 대기 중이면: 직접 요청이라도 묻지 않는다.
+        - 직접 요청(force)이면: 마지막 직접 요청에서 1분이 지났을 때만 바로 묻는다.
+        - 그 밖에는: 데이터가 10분보다 오래됐을 때만 묻는다."""
         now = datetime.now(timezone.utc)
         with self._lock:
             if self._retry_at and now < self._retry_at:
                 return False
+            if force and (self._last_forced is None or now - self._last_forced >= MANUAL_GAP):
+                self._last_forced = now
+                return True
             return self._fetched_at is None or now - self._fetched_at >= STALE_AFTER
 
     def _fetch(self) -> None:

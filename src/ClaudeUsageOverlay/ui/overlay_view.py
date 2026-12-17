@@ -321,7 +321,8 @@ class OverlayView(QWidget):
     def contextMenuEvent(self, e):
         """우클릭 메뉴: 새로고침 / 종료."""
         menu = QMenu(self)
-        refresh = QAction("지금 새로고침", menu, triggered=self.vm.refresh_async)
+        # 메뉴로 누르면 10분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지)
+        refresh = QAction("지금 새로고침", menu, triggered=lambda *_: self.vm.refresh_async(force=True))
         # 창만 닫으면 Tool 창이라 프로그램이 안 끝나고 숨은 채로 계속 조회하므로, 앱 전체를 끝낸다
         quit_ = QAction("종료", menu, triggered=QApplication.quit)
         menu.addActions([refresh, quit_])

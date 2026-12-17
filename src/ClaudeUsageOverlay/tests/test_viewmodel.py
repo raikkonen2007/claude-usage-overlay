@@ -160,6 +160,19 @@ assert calls == [1] and vm.status() == ""          # 서버에서 새로 받았�
 vm._refresh()
 assert calls == [1]                                 # 방금 받았으니 10분 동안은 다시 묻지 않는다
 
+# "지금 새로고침"(force): 10분이 안 지났어도 바로 묻는다. 단 1분에 1번까지, 요청 제한 중엔 안 묻는다
+vm._refresh(force=True)
+assert calls == [1, 1]                              # 10분 간격을 건너뛰고 바로 조회
+vm._refresh(force=True)
+assert calls == [1, 1]                              # 1분 안에 또 누르면 무시
+vm._last_forced -= timedelta(minutes=2)             # 1분이 지났다고 치면
+vm._refresh(force=True)
+assert calls == [1, 1, 1]                           # 다시 조회
+vm._last_forced = None
+vm._retry_at = real_now + timedelta(minutes=5)      # 요청 제한 대기 중이면
+vm._refresh(force=True)
+assert calls == [1, 1, 1]                           # 직접 눌러도 묻지 않는다
+
 # 캐시가 10분보다 오래됐고 서버도 요청 제한이면: 숫자는 그대로 두고 'N분 전 기준 · 요청 제한'
 usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=12))
 usage_api.fetch_usage = _limited
