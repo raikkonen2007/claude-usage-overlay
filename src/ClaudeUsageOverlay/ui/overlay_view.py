@@ -13,7 +13,7 @@ from PySide6.QtGui import QAction, QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QLayout,
                                QMenu, QPushButton, QSlider, QVBoxLayout, QWidget)
 
-REFRESH_MS = 60_000   # 서버 조회 간격 60초 (너무 자주 부르면 차단될 수 있음)
+REFRESH_MS = 10_000   # Claude Code 캐시 파일을 다시 읽는 간격 10초 (로컬 파일이라 서버 부담 없음)
 REDRAW_MS = 1_000     # 남은 시간 표시를 1초마다 다시 그림
 GRIP = 12             # 오른쪽 아래 크기 조절 손잡이 크기(px, 배율 1 기준)
 CLAUDE_ORANGE = QColor("#D97757")
@@ -321,7 +321,7 @@ class OverlayView(QWidget):
     def contextMenuEvent(self, e):
         """우클릭 메뉴: 새로고침 / 종료."""
         menu = QMenu(self)
-        refresh = QAction("지금 새로고침", menu, triggered=self.vm.refresh_async)
+        refresh = QAction("지금 새로고침", menu, triggered=self.vm.refresh)
         # 창만 닫으면 Tool 창이라 프로그램이 안 끝나고 숨은 채로 계속 조회하므로, 앱 전체를 끝낸다
         quit_ = QAction("종료", menu, triggered=QApplication.quit)
         menu.addActions([refresh, quit_])
@@ -329,15 +329,15 @@ class OverlayView(QWidget):
 
     # ---------- 주기 작업 ----------
     def _start_timers(self):
-        """60초마다 서버 조회, 1초마다 화면 갱신 타이머를 켠다."""
-        self.vm.refresh_async()
-        self._poll_timer = QTimer(self, interval=REFRESH_MS, timeout=self.vm.refresh_async)
+        """10초마다 캐시 다시 읽기, 1초마다 화면 갱신 타이머를 켠다."""
+        self.vm.refresh()
+        self._poll_timer = QTimer(self, interval=REFRESH_MS, timeout=self.vm.refresh)
         self._poll_timer.start()
         self._draw_timer = QTimer(self, interval=REDRAW_MS, timeout=self._redraw)
         self._draw_timer.start()
 
     def _redraw(self):
-        """ViewModel 값을 화면에 다시 그린다 (스레드 결과 반영 + 남은 시간 갱신)."""
+        """ViewModel 값을 화면에 다시 그린다 (새로 읽은 값 반영 + 남은 시간 갱신)."""
         track = self._theme()["track"]
         for (name, bar, pct, left), row in zip(self.rows, self.vm.rows()):
             label, percent, color, remaining = row
