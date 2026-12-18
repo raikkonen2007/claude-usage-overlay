@@ -58,7 +58,7 @@ class OverlayViewModel:
         self._fetched_at = None # 그 사용량을 서버에서 조회한 시각
         self._error = None      # 마지막 오류 문구 (성공하면 None)
         self._retry_at = None   # 요청 제한(429)에 걸렸을 때 다시 물어봐도 되는 시각
-        self._backoff_min = 0   # 지금 기다리는 분 수 (걸릴 때마다 5→10→20→30분)
+        self._backoff_min = 0   # 지금 기다리는 분 수 (걸릴 때마다 1→2→4→8→16→30분)
         self._busy = False      # 조회가 진행 중인지 (같은 요청이 동시에 여러 번 나가는 것 방지)
         self._last_forced = None  # "지금 새로고침"으로 서버에 마지막으로 물은 시각
         self._lock = threading.Lock()
@@ -123,8 +123,8 @@ class OverlayViewModel:
             usage, error = None, f"조회 실패: {type(e).__name__}"
         with self._lock:
             if limited:
-                # 걸릴 때마다 대기 시간을 두 배로 (최대 30분)
-                self._backoff_min = min(30, self._backoff_min * 2 or 5)
+                # 걸릴 때마다 대기 시간을 두 배로 (최대 30분). 첫 대기는 1분: 시작할 때처럼 잠깐 막힌 경우 빨리 회복하려고
+                self._backoff_min = min(30, self._backoff_min * 2 or 1)
                 self._retry_at = datetime.now(timezone.utc) + timedelta(minutes=self._backoff_min)
             else:
                 self._backoff_min, self._retry_at = 0, None

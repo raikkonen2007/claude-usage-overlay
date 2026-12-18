@@ -65,13 +65,13 @@ usage_api.read_cached_usage = lambda: None
 usage_api.fetch_usage = _limited
 vm = OverlayViewModel()
 vm._refresh()
-assert vm._backoff_min == 5 and vm.status().startswith("요청 제한")
+assert vm._backoff_min == 1 and vm.status().startswith("요청 제한")
 vm._refresh()
-assert vm._backoff_min == 5               # 대기 중에는 서버에 다시 묻지 않는다
+assert vm._backoff_min == 1               # 대기 중에는 서버에 다시 묻지 않는다
 vm._retry_at = None                       # 대기 시간이 지났다고 치고
 vm._refresh()
-assert vm._backoff_min == 10              # 또 걸리면 두 배
-vm._backoff_min, vm._retry_at = 20, None
+assert vm._backoff_min == 2               # 또 걸리면 두 배
+vm._backoff_min, vm._retry_at = 16, None
 vm._refresh()
 assert vm._backoff_min == 30              # 최대 30분
 vm._retry_at = None
