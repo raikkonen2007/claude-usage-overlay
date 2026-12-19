@@ -45,7 +45,9 @@ def format_remaining(resets_at, now: datetime) -> str:
     hours, mins = divmod(total_min, 60)
     if hours >= 24:                       # 하루 이상: 분은 빼고 날짜와 시간만 (주간 한도용)
         days, hours = divmod(hours, 24)
-        return f"{days}d {hours}h"
+        # 한 자리 숫자 앞에는 숫자 폭만큼의 빈칸(FIGURE SPACE)을 넣는다.
+        # 화면엔 안 보이지만 '04h 22m'과 ' 4d 11h'의 h·d 글자가 세로로 줄이 맞는다.
+        return f"{days:\u2007>2}d {hours:\u2007>2}h"
     return f"{hours:02d}h {mins:02d}m"
 
 

@@ -24,10 +24,11 @@ assert color_for(100) == ORANGE
 
 # 남은 시간 글자 확인
 now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-assert format_remaining(now + timedelta(days=2, hours=3, minutes=5), now) == "2d 3h"
+assert format_remaining(now + timedelta(days=2, hours=3, minutes=5), now) == "\u20072d \u20073h"
 assert format_remaining(now + timedelta(hours=1, minutes=5), now) == "01h 05m"
 assert format_remaining(now + timedelta(minutes=12), now) == "12m"
-assert format_remaining(now + timedelta(hours=25, minutes=30), now) == "1d 1h"
+assert format_remaining(now + timedelta(hours=25, minutes=30), now) == "\u20071d \u20071h"
+assert format_remaining(now + timedelta(days=6, hours=10, minutes=5), now) == "\u20076d 10h"  # 빈칸은 숫자 폭만큼
 assert format_remaining(now + timedelta(hours=23, minutes=59), now) == "23h 59m"  # 1일 미만은 시·분
 assert format_remaining(now + timedelta(minutes=60), now) == "60m"  # 60분 이하는 분만
 assert format_remaining(now + timedelta(minutes=61), now) == "01h 01m"
