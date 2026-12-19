@@ -4,7 +4,7 @@ View: PySide6(Qt)로 그리는 오버레이 창.
 - 테두리 없는 작은 창, 아무 곳이나 끌어서 이동
 - 오른쪽 아래 모서리를 끌면 전체(글자·로고·막대·버튼)를 같은 비율로 확대/축소
 - 맨 위 줄: 클로드 로고 + 제목 + 배경 투명도 슬라이더 + 글자색(흰/검) 버튼
-  + 아이콘 버튼(항상 위 / 새로고침 / 최소화 / 종료)
+  + 아이콘 버튼(항상 위 / 새로고침 / 종료)
 - 배경만 반투명하게 칠하고 글자·막대는 그대로 선명하게 둔다 (Qt의 투명 배경 기능 사용)
 - 우클릭 메뉴: 지금 새로고침 / 종료
 화면은 ViewModel이 준 값을 그리기만 하고, 계산은 하지 않는다.
@@ -169,9 +169,8 @@ class OverlayView(QWidget):
         self.pin_btn.setCheckable(True)                                          # 눌린 상태 = 켜짐
         self.pin_btn.setChecked(self.vm.settings["topmost"])
         refresh_btn = self._icon_button("\uE72C", "지금 새로고침", self._on_refresh)  # 둥근 화살표
-        min_btn = self._icon_button("\uE921", "최소화", self._on_minimize)            # 가로줄
         close_btn = self._icon_button("\uE8BB", "종료", QApplication.quit)            # X
-        self.buttons = [self.color_btn, self.pin_btn, refresh_btn, min_btn, close_btn]
+        self.buttons = [self.color_btn, self.pin_btn, refresh_btn, close_btn]
         self.color_btn.setCursor(Qt.PointingHandCursor)
         self.root.addLayout(self.top)
 
@@ -224,7 +223,7 @@ class OverlayView(QWidget):
         self.logo.setFixedSize(s(14), s(14))
         self.slider.setFixedSize(s(50), s(16))
         for b in self.buttons:
-            b.setFixedSize(s(17), s(18))   # 버튼 5개가 한도 줄보다 넓어지지 않게 폭을 좁게
+            b.setFixedSize(s(17), s(18))   # 버튼들이 한도 줄보다 넓어지지 않게 폭을 좁게
         for _, bar, ring, _, _ in self.rows:
             bar.setFixedSize(s(110), s(5))   # 막대 굵기 5: 얇은 가로 막대
             ring.setFixedSize(s(12), s(12))  # 막대 옆 작은 원형 게이지 (막대와 가운데 줄을 맞춤)
@@ -313,35 +312,10 @@ class OverlayView(QWidget):
         self.pin_btn.setChecked(on)
         self.show()
 
-    # ---------- 새로고침 / 최소화 ----------
+    # ---------- 새로고침 ----------
     def _on_refresh(self):
         """새로고침 버튼: 3분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지, ViewModel이 막아 줌)."""
         self.vm.refresh_async(force=True)
-
-    def _on_minimize(self):
-        """최소화 버튼. 이 창은 작업 표시줄에 안 나오는 Tool 창이라 그냥 최소화하면 되돌릴 곳이 없다.
-        그래서 최소화하는 동안만 Tool 속성을 빼서 작업 표시줄 버튼을 만들어 준다."""
-        self._set_window_type(Qt.Window)   # 보통 창 = 작업 표시줄에 버튼이 생김
-        self.showMinimized()
-
-    def changeEvent(self, e):
-        """작업 표시줄에서 다시 열려 최소화가 풀리면, Tool 속성을 되돌려 작업 표시줄에서 다시 숨긴다."""
-        super().changeEvent(e)
-        # '최소화 상태였다가 풀린' 순간에만 되돌린다 (최소화하는 도중의 상태 변화에는 반응하지 않게)
-        if (e.type() == QEvent.WindowStateChange and e.oldState() & Qt.WindowMinimized
-                and not self.isMinimized()):
-            # 이벤트 처리 중에 창 속성을 바꾸면 꼬일 수 있어, 처리가 끝난 직후로 미룬다
-            QTimer.singleShot(0, self._restore_tool_window)
-
-    def _restore_tool_window(self):
-        """최소화에서 돌아온 창을 원래처럼 '작업 표시줄에 안 보이는 창'으로 되돌린다."""
-        self._set_window_type(Qt.Tool)
-        self.show()   # Qt는 창 속성을 바꾸면 창을 다시 보여줘야 적용된다
-
-    def _set_window_type(self, kind):
-        """창 종류(보통 창/Tool 창)만 바꾸고 테두리 없음·항상 위 같은 나머지 속성은 그대로 둔다.
-        Tool은 Window 비트를 품고 있어 setWindowFlag(Qt.Tool, False)로 끄면 창 자체가 깨지므로 종류 칸만 갈아 끼운다."""
-        self.setWindowFlags((self.windowFlags() & ~Qt.WindowType_Mask) | kind)
 
     # ---------- 이동 / 크기 조절 ----------
     def mousePressEvent(self, e):
