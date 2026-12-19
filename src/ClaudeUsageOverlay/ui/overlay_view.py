@@ -181,7 +181,7 @@ class OverlayView(QWidget):
         for i in range(2):
             name, bar, ring, pct, left = QLabel(), Bar(), Ring(), QLabel(), QLabel()
             pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            left.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            left.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)  # 남은 시간은 왼쪽 끝을 맞춰 두 줄이 세로로 나란히 시작하게
             left.setObjectName("dim")
             for col, w in enumerate((name, bar, ring, pct, left)):
                 self.grid.addWidget(w, i, col)
