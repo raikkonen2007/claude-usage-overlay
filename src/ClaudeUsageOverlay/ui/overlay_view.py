@@ -8,7 +8,7 @@ View: PySide6(Qt)로 그리는 오버레이 창.
 - 우클릭 메뉴: 지금 새로고침 / 종료
 화면은 ViewModel이 준 값을 그리기만 하고, 계산은 하지 않는다.
 """
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QLayout,
                                QMenu, QPushButton, QSlider, QVBoxLayout, QWidget)
@@ -70,6 +70,23 @@ class Bar(QWidget):
         if w > 0:
             p.setBrush(QColor(self.color))
             p.drawRoundedRect(0, 0, int(w), self.height(), r, r)
+
+
+class Ring(Bar):
+    """사용률 원형 게이지 하나. 값 받는 방식은 막대(Bar)와 같고, 그리는 모양만 도넛 모양이다."""
+
+    def paintEvent(self, _):
+        """회색 원 테두리 위에, 12시 방향부터 시계 방향으로 사용률만큼 색 호(arc)를 그린다."""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        thick = max(2.0, self.width() / 5)           # 고리 두께: 게이지 크기에 비례
+        box = QRectF(self.rect()).adjusted(thick / 2, thick / 2, -thick / 2, -thick / 2)
+        p.setPen(QPen(QColor(self.track), thick))
+        p.drawEllipse(box)
+        span = int(360 * 16 * min(self.percent, 100) / 100)  # Qt 각도 단위는 1/16도
+        if span > 0:
+            p.setPen(QPen(QColor(self.color), thick, Qt.SolidLine, Qt.FlatCap))
+            p.drawArc(box, 90 * 16, -span)            # 90도 = 12시 방향, 음수 = 시계 방향
 
 
 class OverlayView(QWidget):
@@ -158,17 +175,17 @@ class OverlayView(QWidget):
             b.setCursor(Qt.PointingHandCursor)
         self.root.addLayout(self.top)
 
-        # 한도 줄: 이름 | 막대 | 퍼센트 | 남은 시간
+        # 한도 줄: 이름 | 막대 | 원형 게이지 | 퍼센트 | 남은 시간
         self.grid = QGridLayout()
         self.rows = []
         for i in range(2):
-            name, bar, pct, left = QLabel(), Bar(), QLabel(), QLabel()
+            name, bar, ring, pct, left = QLabel(), Bar(), Ring(), QLabel(), QLabel()
             pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             left.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             left.setObjectName("dim")
-            for col, w in enumerate((name, bar, pct, left)):
+            for col, w in enumerate((name, bar, ring, pct, left)):
                 self.grid.addWidget(w, i, col)
-            self.rows.append((name, bar, pct, left))
+            self.rows.append((name, bar, ring, pct, left))
         self.root.addLayout(self.grid)
 
         # 상태 줄: 오류나 "불러오는 중"이 있을 때만 보인다
@@ -197,8 +214,9 @@ class OverlayView(QWidget):
         self.slider.setFixedSize(s(60), s(16))
         for b in (self.color_btn, self.pin_btn):
             b.setFixedSize(s(20), s(18))
-        for _, bar, _, _ in self.rows:
+        for _, bar, ring, _, _ in self.rows:
             bar.setFixedSize(s(110), s(7))
+            ring.setFixedSize(s(14), s(14))  # 막대 옆 작은 원형 게이지
 
         # 색과 글자 크기 (px 단위로 줘야 배율대로 정확히 커진다)
         self.setStyleSheet(f"""
@@ -340,10 +358,11 @@ class OverlayView(QWidget):
     def _redraw(self):
         """ViewModel 값을 화면에 다시 그린다 (새로 읽은 값 반영 + 남은 시간 갱신)."""
         track = self._theme()["track"]
-        for (name, bar, pct, left), row in zip(self.rows, self.vm.rows()):
+        for (name, bar, ring, pct, left), row in zip(self.rows, self.vm.rows()):
             label, percent, color, remaining = row
             name.setText(label)
             bar.set_value(percent, color, track)
+            ring.set_value(percent, color, track)
             pct.setText(f"{percent:.0f}%")
             left.setText(remaining)
         text = self.vm.status()
