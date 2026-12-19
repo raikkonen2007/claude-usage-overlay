@@ -34,15 +34,18 @@ def color_for(percent: float) -> str:
 
 
 def format_remaining(resets_at, now: datetime) -> str:
-    """초기화까지 남은 시간을 '154h 05m', '01h 05m' 같은 짧은 글로 만든다.
-    60분 이하로 남았으면 시간은 빼고 '12m'처럼 분만 쓴다.
+    """초기화까지 남은 시간을 '6d 10h', '01h 05m', '12m' 같은 짧은 글로 만든다.
+    1일 이상 남았으면 날짜와 시간('1d 1h'), 60분 이하로 남았으면 분만 쓴다.
     초기화 시각이 없으면(아직 한도 창이 시작 전) '-'를 돌려준다."""
     if resets_at is None:
         return "-"
     total_min = max(0, int((resets_at - now).total_seconds())) // 60
     if total_min <= 60:
         return f"{total_min:02d}m"
-    hours, mins = divmod(total_min, 60)   # 하루가 넘어도 날짜 대신 시간으로 이어서 센다 (주간 한도는 최대 168h)
+    hours, mins = divmod(total_min, 60)
+    if hours >= 24:                       # 하루 이상: 분은 빼고 날짜와 시간만 (주간 한도용)
+        days, hours = divmod(hours, 24)
+        return f"{days}d {hours}h"
     return f"{hours:02d}h {mins:02d}m"
 
 
