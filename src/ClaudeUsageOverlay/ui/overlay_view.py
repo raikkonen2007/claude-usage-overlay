@@ -3,15 +3,14 @@ View: PySide6(Qt)로 그리는 오버레이 창.
 
 - 테두리 없는 작은 창, 아무 곳이나 끌어서 이동
 - 오른쪽 아래 모서리를 끌면 전체(글자·로고·막대·버튼)를 같은 비율로 확대/축소
-- 맨 위 줄: 클로드 로고 + 제목. 마우스를 올리면 배경 투명도 슬라이더 + 글자색(흰/검) 버튼 + 항상 위 버튼이 나타난다
-- 한도마다 [이름 …… 퍼센트] / 얇은 막대 / "N 후 초기화" 세 줄 블록 (미니멀 디자인)
+- 맨 위 줄: 클로드 로고 + 제목 + 배경 투명도 슬라이더 + 글자색(흰/검) 버튼 + 📌 항상 위 버튼
 - 배경만 반투명하게 칠하고 글자·막대는 그대로 선명하게 둔다 (Qt의 투명 배경 기능 사용)
 - 우클릭 메뉴: 지금 새로고침 / 종료
 화면은 ViewModel이 준 값을 그리기만 하고, 계산은 하지 않는다.
 """
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLayout,
+from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QLayout,
                                QMenu, QPushButton, QSlider, QVBoxLayout, QWidget)
 
 REFRESH_MS = 10_000   # 10초마다 캐시를 다시 읽는다. 서버에는 데이터가 3분보다 오래됐을 때만 묻는다 (ViewModel이 판단)
@@ -121,7 +120,7 @@ class OverlayView(QWidget):
         self.top = QHBoxLayout()
         self.logo = ClaudeLogo()
         self.top.addWidget(self.logo)
-        self.title = QLabel("Claude")
+        self.title = QLabel("Claude 사용량")
         self.top.addWidget(self.title)
         self.top.addStretch()
 
@@ -159,34 +158,18 @@ class OverlayView(QWidget):
             b.setCursor(Qt.PointingHandCursor)
         self.root.addLayout(self.top)
 
-        # 조절 버튼(슬라이더·A·핀)은 평소엔 숨기고 마우스를 올렸을 때만 보인다 (미니멀 디자인).
-        # 숨겨도 자리는 남겨 두어, 마우스를 올릴 때 창 크기가 바뀌며 들썩이지 않게 한다.
-        self.controls = (self.slider, self.color_btn, self.pin_btn)
-        for w in self.controls:
-            policy = w.sizePolicy()
-            policy.setRetainSizeWhenHidden(True)
-            w.setSizePolicy(policy)
-            w.hide()
-
-        # 한도 블록 2개. 블록 하나 = [이름 ...... 퍼센트] / 얇은 막대 / "N 후 초기화"
-        self.blocks = QVBoxLayout()
+        # 한도 줄: 이름 | 막대 | 퍼센트 | 남은 시간
+        self.grid = QGridLayout()
         self.rows = []
-        for _ in range(2):
+        for i in range(2):
             name, bar, pct, left = QLabel(), Bar(), QLabel(), QLabel()
-            pct.setObjectName("pct")
             pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            left.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             left.setObjectName("dim")
-            head = QHBoxLayout()
-            head.addWidget(name)
-            head.addStretch()
-            head.addWidget(pct)
-            block = QVBoxLayout()
-            block.addLayout(head)
-            block.addWidget(bar)
-            block.addWidget(left)
-            self.blocks.addLayout(block)
-            self.rows.append((name, bar, pct, left, block))
-        self.root.addLayout(self.blocks)
+            for col, w in enumerate((name, bar, pct, left)):
+                self.grid.addWidget(w, i, col)
+            self.rows.append((name, bar, pct, left))
+        self.root.addLayout(self.grid)
 
         # 상태 줄: 오류나 "불러오는 중"이 있을 때만 보인다
         self.status = QLabel()
@@ -205,23 +188,22 @@ class OverlayView(QWidget):
         s, t = self._s, self._theme()
 
         # 크기와 간격
-        self.root.setContentsMargins(s(10), s(6), s(10), s(8))
-        self.root.setSpacing(s(6))
+        self.root.setContentsMargins(s(6), s(3), s(6), s(4))
+        self.root.setSpacing(s(2))
         self.top.setSpacing(s(4))
-        self.blocks.setSpacing(s(8))      # 5시간 블록과 주간 블록 사이 여백
-        self.logo.setFixedSize(s(12), s(12))
+        self.grid.setHorizontalSpacing(s(5))
+        self.grid.setVerticalSpacing(s(1))
+        self.logo.setFixedSize(s(14), s(14))
         self.slider.setFixedSize(s(60), s(16))
         for b in (self.color_btn, self.pin_btn):
             b.setFixedSize(s(20), s(18))
-        for _, bar, _, _, block in self.rows:
-            block.setSpacing(s(3))        # 블록 안: 이름줄 / 막대 / 남은 시간 사이 여백
-            bar.setFixedSize(s(200), s(4))  # 얇고 긴 막대
+        for _, bar, _, _ in self.rows:
+            bar.setFixedSize(s(110), s(7))
 
         # 색과 글자 크기 (px 단위로 줘야 배율대로 정확히 커진다)
         self.setStyleSheet(f"""
             QLabel {{ color: {t['text']}; font-family: 'Malgun Gothic'; font-size: {s(12)}px; }}
             QLabel#dim {{ color: {t['dim']}; font-size: {s(11)}px; }}
-            QLabel#pct {{ font-family: 'Segoe UI'; font-size: {s(15)}px; font-weight: 600; }}
             QLabel#status {{ color: #ff5252; font-size: {s(11)}px; }}
             QPushButton {{ color: {t['text']}; background: transparent; border: none;
                           border-radius: {s(3)}px; font: bold {s(12)}px 'Segoe UI'; }}
@@ -269,15 +251,11 @@ class OverlayView(QWidget):
                 p.drawEllipse(QPointF(x, y), d / 2, d / 2)
 
     def enterEvent(self, e):
-        """마우스가 창에 들어오면 조절 버튼을 보이고, 손잡이 점을 그리도록 다시 칠한다."""
-        for w in self.controls:
-            w.show()
+        """마우스가 창에 들어오면 손잡이 점을 그리도록 다시 칠한다."""
         self.update()
 
     def leaveEvent(self, e):
-        """마우스가 창을 나가면 조절 버튼을 숨기고, 손잡이 점을 지우도록 다시 칠한다."""
-        for w in self.controls:
-            w.hide()
+        """마우스가 창을 나가면 손잡이 점을 지우도록 다시 칠한다."""
         self.update()
 
     def _in_grip(self, pos):
@@ -362,13 +340,12 @@ class OverlayView(QWidget):
     def _redraw(self):
         """ViewModel 값을 화면에 다시 그린다 (새로 읽은 값 반영 + 남은 시간 갱신)."""
         track = self._theme()["track"]
-        for (name, bar, pct, left, _), row in zip(self.rows, self.vm.rows()):
+        for (name, bar, pct, left), row in zip(self.rows, self.vm.rows()):
             label, percent, color, remaining = row
             name.setText(label)
             bar.set_value(percent, color, track)
             pct.setText(f"{percent:.0f}%")
-            # 초기화 시각을 모르면 ViewModel이 '-'를 준다: 그때는 문장을 만들지 않는다
-            left.setText(f"{remaining} 후 초기화" if remaining != "-" else "-")
+            left.setText(remaining)
         text = self.vm.status()
         self.status.setText(text)
         self.status.setVisible(bool(text))
