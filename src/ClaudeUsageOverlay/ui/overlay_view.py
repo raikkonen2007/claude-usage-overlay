@@ -79,7 +79,7 @@ class Ring(Bar):
         """회색 원 테두리 위에, 12시 방향부터 시계 방향으로 사용률만큼 색 호(arc)를 그린다."""
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        thick = max(2.0, self.width() / 5)           # 고리 두께: 게이지 크기에 비례
+        thick = max(2.0, self.width() * 0.3)         # 고리 두께: 게이지 크기의 30% (옆 막대와 무게감을 맞춤)
         box = QRectF(self.rect()).adjusted(thick / 2, thick / 2, -thick / 2, -thick / 2)
         p.setPen(QPen(QColor(self.track), thick))
         p.drawEllipse(box)
@@ -215,8 +215,8 @@ class OverlayView(QWidget):
         for b in (self.color_btn, self.pin_btn):
             b.setFixedSize(s(20), s(18))
         for _, bar, ring, _, _ in self.rows:
-            bar.setFixedSize(s(110), s(7))
-            ring.setFixedSize(s(14), s(14))  # 막대 옆 작은 원형 게이지
+            bar.setFixedSize(s(110), s(10))  # 막대 굵기 10: 옆 원형 게이지(12)와 높이를 비슷하게 맞춤
+            ring.setFixedSize(s(12), s(12))  # 막대 옆 작은 원형 게이지 (막대와 가운데 줄을 맞춤)
 
         # 색과 글자 크기 (px 단위로 줘야 배율대로 정확히 커진다)
         self.setStyleSheet(f"""
