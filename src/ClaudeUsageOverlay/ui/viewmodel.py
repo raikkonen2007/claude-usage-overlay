@@ -13,8 +13,8 @@ from datetime import datetime, timedelta, timezone
 from data import settings_store
 from data import usage_api
 
-# 막대 색 기준: 70% 미만 초록, 90% 미만 노랑, 그 이상 빨강.
-GREEN, YELLOW, RED = "#4caf50", "#ffc107", "#f44336"
+# 막대 색 기준: 50% 미만 초록, 50% 이상 노랑, 80% 이상 주황.
+GREEN, YELLOW, ORANGE = "#4caf50", "#ffc107", "#ff9800"
 
 # 사용량이 이 시간보다 오래됐을 때만 서버에 직접 묻는다 (= 서버 요청은 최대 3분에 1번).
 # 그 전에는 Claude Code가 저장해 둔 캐시만 읽어서 요청 제한(429)에 걸리지 않게 한다.
@@ -26,9 +26,9 @@ MANUAL_GAP = timedelta(minutes=1)
 
 def color_for(percent: float) -> str:
     """사용률에 맞는 막대 색을 고른다."""
-    if percent >= 90:
-        return RED
-    if percent >= 70:
+    if percent >= 80:
+        return ORANGE
+    if percent >= 50:
         return YELLOW
     return GREEN
 

@@ -12,15 +12,15 @@ from datetime import datetime, timedelta, timezone
 # 어디서 실행하든 프로그램 폴더(src/ClaudeUsageOverlay)의 data, ui 패키지를 찾을 수 있게 한다.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ui.viewmodel import GREEN, RED, YELLOW, color_for, format_remaining
+from ui.viewmodel import GREEN, ORANGE, YELLOW, color_for, format_remaining
 
 # 색 경계값 확인
 assert color_for(0) == GREEN
-assert color_for(69.9) == GREEN
-assert color_for(70) == YELLOW
-assert color_for(89.9) == YELLOW
-assert color_for(90) == RED
-assert color_for(100) == RED
+assert color_for(49.9) == GREEN
+assert color_for(50) == YELLOW
+assert color_for(79.9) == YELLOW
+assert color_for(80) == ORANGE
+assert color_for(100) == ORANGE
 
 # 남은 시간 글자 확인
 now = datetime(2026, 1, 1, tzinfo=timezone.utc)

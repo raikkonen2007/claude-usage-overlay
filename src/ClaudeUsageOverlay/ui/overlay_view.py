@@ -188,7 +188,7 @@ class OverlayView(QWidget):
         s, t = self._s, self._theme()
 
         # 크기와 간격
-        self.root.setContentsMargins(s(6), s(3), s(6), s(4))
+        self.root.setContentsMargins(s(11), s(8), s(11), s(9))  # 바깥 여백 (왼, 위, 오른, 아래)
         self.root.setSpacing(s(2))
         self.top.setSpacing(s(4))
         self.grid.setHorizontalSpacing(s(5))
