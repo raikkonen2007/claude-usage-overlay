@@ -24,10 +24,12 @@ assert color_for(100) == ORANGE
 
 # 남은 시간 글자 확인
 now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-assert format_remaining(now + timedelta(days=2, hours=3, minutes=5), now) == "2일 3시간"
-assert format_remaining(now + timedelta(hours=1, minutes=5), now) == "1시간 5분"
-assert format_remaining(now + timedelta(minutes=12), now) == "12분"
-assert format_remaining(now - timedelta(minutes=1), now) == "0분"  # 이미 지났으면 0분
+assert format_remaining(now + timedelta(days=2, hours=3, minutes=5), now) == "51h 05m"
+assert format_remaining(now + timedelta(hours=1, minutes=5), now) == "01h 05m"
+assert format_remaining(now + timedelta(minutes=12), now) == "12m"
+assert format_remaining(now + timedelta(minutes=60), now) == "60m"  # 60분 이하는 분만
+assert format_remaining(now + timedelta(minutes=61), now) == "01h 01m"
+assert format_remaining(now - timedelta(minutes=1), now) == "00m"  # 이미 지났으면 0분
 
 from data import usage_api
 from ui.viewmodel import OverlayViewModel
@@ -179,7 +181,7 @@ usage_api.fetch_usage = _limited
 vm = OverlayViewModel()
 vm._refresh()
 assert vm.rows()[0][1] == 42.0
-assert vm.status() == "12분 전 기준 · 요청 제한", vm.status()
+assert vm.status() == "12m 전 기준 · 요청 제한", vm.status()
 
 # 초기화 시각이 지난 한도는 옛 숫자 대신 0%, '-'
 past = Usage(Limit(80.0, real_now - timedelta(minutes=1)), Limit(7.0, future))

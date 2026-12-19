@@ -34,19 +34,16 @@ def color_for(percent: float) -> str:
 
 
 def format_remaining(resets_at, now: datetime) -> str:
-    """초기화까지 남은 시간을 '2일 3시간', '1시간 5분', '12분' 같은 짧은 글로 만든다.
+    """초기화까지 남은 시간을 '154h 05m', '01h 05m' 같은 짧은 글로 만든다.
+    60분 이하로 남았으면 시간은 빼고 '12m'처럼 분만 쓴다.
     초기화 시각이 없으면(아직 한도 창이 시작 전) '-'를 돌려준다."""
     if resets_at is None:
         return "-"
-    secs = max(0, int((resets_at - now).total_seconds()))
-    days, rem = divmod(secs, 86400)
-    hours, rem = divmod(rem, 3600)
-    mins = rem // 60
-    if days:
-        return f"{days}일 {hours}시간"
-    if hours:
-        return f"{hours}시간 {mins}분"
-    return f"{mins}분"
+    total_min = max(0, int((resets_at - now).total_seconds())) // 60
+    if total_min <= 60:
+        return f"{total_min:02d}m"
+    hours, mins = divmod(total_min, 60)   # 하루가 넘어도 날짜 대신 시간으로 이어서 센다 (주간 한도는 최대 168h)
+    return f"{hours:02d}h {mins:02d}m"
 
 
 class OverlayViewModel:
@@ -149,7 +146,7 @@ class OverlayViewModel:
         return rows
 
     def status(self) -> str:
-        """상태 줄 글자. 데이터가 있으면 숫자는 계속 보여주고, 오래됐을 때만 'N분 전 기준'과 이유를 덧붙인다."""
+        """상태 줄 글자. 데이터가 있으면 숫자는 계속 보여주고, 오래됐을 때만 '12m 전 기준'처럼 이유를 덧붙인다."""
         now = datetime.now(timezone.utc)
         with self._lock:
             if not self._usage:
