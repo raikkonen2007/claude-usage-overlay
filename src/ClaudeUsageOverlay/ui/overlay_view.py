@@ -3,7 +3,8 @@ View: PySide6(Qt)로 그리는 오버레이 창.
 
 - 테두리 없는 작은 창, 아무 곳이나 끌어서 이동
 - 오른쪽 아래 모서리를 끌면 전체(글자·로고·막대·버튼)를 같은 비율로 확대/축소
-- 맨 위 줄: 클로드 로고 + 제목 + 배경 투명도 슬라이더 + 글자색(흰/검) 버튼 + 📌 항상 위 버튼
+- 맨 위 줄: 클로드 로고 + 제목 + 배경 투명도 슬라이더 + 글자색(흰/검) 버튼
+  + 아이콘 버튼(항상 위 / 새로고침 / 최소화 / 종료)
 - 배경만 반투명하게 칠하고 글자·막대는 그대로 선명하게 둔다 (Qt의 투명 배경 기능 사용)
 - 우클릭 메뉴: 지금 새로고침 / 종료
 화면은 ViewModel이 준 값을 그리기만 하고, 계산은 하지 않는다.
@@ -162,17 +163,16 @@ class OverlayView(QWidget):
         self.color_btn.clicked.connect(self._on_text_color)
         self.top.addWidget(self.color_btn)
 
-        # 항상 위 버튼: 눌린 상태 = 켜짐
-        # 컬러 이모지 대신 Windows 기본 아이콘 글꼴의 핀 기호()를 써서 글자색을 따르게 한다
-        self.pin_btn = QPushButton("")
-        self.pin_btn.setObjectName("pin")
-        self.pin_btn.setCheckable(True)
+        # 아이콘 버튼들: 컬러 이모지 대신 Windows 기본 아이콘 글꼴(Segoe MDL2 Assets)의 기호를 써서
+        # 단색으로 보이고 글자색(흰/검)을 그대로 따라가게 한다
+        self.pin_btn = self._icon_button("\uE718", "항상 위", self._on_topmost)   # 핀
+        self.pin_btn.setCheckable(True)                                          # 눌린 상태 = 켜짐
         self.pin_btn.setChecked(self.vm.settings["topmost"])
-        self.pin_btn.setToolTip("항상 위")
-        self.pin_btn.clicked.connect(self._on_topmost)
-        self.top.addWidget(self.pin_btn)
-        for b in (self.color_btn, self.pin_btn):
-            b.setCursor(Qt.PointingHandCursor)
+        refresh_btn = self._icon_button("\uE72C", "지금 새로고침", self._on_refresh)  # 둥근 화살표
+        min_btn = self._icon_button("\uE921", "최소화", self._on_minimize)            # 가로줄
+        close_btn = self._icon_button("\uE8BB", "종료", QApplication.quit)            # X
+        self.buttons = [self.color_btn, self.pin_btn, refresh_btn, min_btn, close_btn]
+        self.color_btn.setCursor(Qt.PointingHandCursor)
         self.root.addLayout(self.top)
 
         # 한도 줄: 이름 | 막대 | 원형 게이지 | 퍼센트 | 남은 시간
@@ -186,6 +186,7 @@ class OverlayView(QWidget):
             for col, w in enumerate((name, bar, ring, pct, left)):
                 self.grid.addWidget(w, i, col)
             self.rows.append((name, bar, ring, pct, left))
+        self.grid.setColumnStretch(4, 1)  # 맨 윗줄이 더 넓으면 남는 폭은 맨 끝(남은 시간) 칸이 가져가게
         self.root.addLayout(self.grid)
 
         # 상태 줄: 오류나 "불러오는 중"이 있을 때만 보인다
@@ -194,6 +195,16 @@ class OverlayView(QWidget):
         self.status.hide()
         self.root.addWidget(self.status)
         self.title.setObjectName("dim")
+
+    def _icon_button(self, glyph, tip, slot):
+        """맨 위 줄 오른쪽에 붙는 작은 아이콘 버튼 하나를 만든다."""
+        b = QPushButton(glyph)
+        b.setObjectName("icon")
+        b.setToolTip(tip)
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(lambda *_: slot())   # clicked가 넘기는 눌림 여부(bool)는 버린다
+        self.top.addWidget(b)
+        return b
 
     # ---------- 색/투명도/배율 ----------
     def _theme(self):
@@ -211,9 +222,9 @@ class OverlayView(QWidget):
         self.grid.setHorizontalSpacing(s(5))
         self.grid.setVerticalSpacing(s(1))
         self.logo.setFixedSize(s(14), s(14))
-        self.slider.setFixedSize(s(60), s(16))
-        for b in (self.color_btn, self.pin_btn):
-            b.setFixedSize(s(20), s(18))
+        self.slider.setFixedSize(s(50), s(16))
+        for b in self.buttons:
+            b.setFixedSize(s(17), s(18))   # 버튼 5개가 한도 줄보다 넓어지지 않게 폭을 좁게
         for _, bar, ring, _, _ in self.rows:
             bar.setFixedSize(s(110), s(5))   # 막대 굵기 5: 얇은 가로 막대
             ring.setFixedSize(s(12), s(12))  # 막대 옆 작은 원형 게이지 (막대와 가운데 줄을 맞춤)
@@ -225,7 +236,8 @@ class OverlayView(QWidget):
             QLabel#status {{ color: #ff5252; font-size: {s(11)}px; }}
             QPushButton {{ color: {t['text']}; background: transparent; border: none;
                           border-radius: {s(3)}px; font: bold {s(12)}px 'Segoe UI'; }}
-            QPushButton#pin {{ font: {s(11)}px 'Segoe MDL2 Assets'; }}
+            QPushButton#icon {{ font: {s(10)}px 'Segoe MDL2 Assets'; }}
+            QPushButton:hover {{ background: rgba(128,128,128,70); }}
             QPushButton:checked {{ background: rgba(128,128,128,110); }}
             QSlider::groove:horizontal {{ height: {s(3)}px; background: {t['groove']};
                                          border-radius: {s(1)}px; }}
@@ -301,6 +313,36 @@ class OverlayView(QWidget):
         self.pin_btn.setChecked(on)
         self.show()
 
+    # ---------- 새로고침 / 최소화 ----------
+    def _on_refresh(self):
+        """새로고침 버튼: 3분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지, ViewModel이 막아 줌)."""
+        self.vm.refresh_async(force=True)
+
+    def _on_minimize(self):
+        """최소화 버튼. 이 창은 작업 표시줄에 안 나오는 Tool 창이라 그냥 최소화하면 되돌릴 곳이 없다.
+        그래서 최소화하는 동안만 Tool 속성을 빼서 작업 표시줄 버튼을 만들어 준다."""
+        self._set_window_type(Qt.Window)   # 보통 창 = 작업 표시줄에 버튼이 생김
+        self.showMinimized()
+
+    def changeEvent(self, e):
+        """작업 표시줄에서 다시 열려 최소화가 풀리면, Tool 속성을 되돌려 작업 표시줄에서 다시 숨긴다."""
+        super().changeEvent(e)
+        # '최소화 상태였다가 풀린' 순간에만 되돌린다 (최소화하는 도중의 상태 변화에는 반응하지 않게)
+        if (e.type() == QEvent.WindowStateChange and e.oldState() & Qt.WindowMinimized
+                and not self.isMinimized()):
+            # 이벤트 처리 중에 창 속성을 바꾸면 꼬일 수 있어, 처리가 끝난 직후로 미룬다
+            QTimer.singleShot(0, self._restore_tool_window)
+
+    def _restore_tool_window(self):
+        """최소화에서 돌아온 창을 원래처럼 '작업 표시줄에 안 보이는 창'으로 되돌린다."""
+        self._set_window_type(Qt.Tool)
+        self.show()   # Qt는 창 속성을 바꾸면 창을 다시 보여줘야 적용된다
+
+    def _set_window_type(self, kind):
+        """창 종류(보통 창/Tool 창)만 바꾸고 테두리 없음·항상 위 같은 나머지 속성은 그대로 둔다.
+        Tool은 Window 비트를 품고 있어 setWindowFlag(Qt.Tool, False)로 끄면 창 자체가 깨지므로 종류 칸만 갈아 끼운다."""
+        self.setWindowFlags((self.windowFlags() & ~Qt.WindowType_Mask) | kind)
+
     # ---------- 이동 / 크기 조절 ----------
     def mousePressEvent(self, e):
         """왼쪽 버튼: 모서리면 크기 조절 시작, 아니면 창 이동 시작."""
@@ -340,7 +382,7 @@ class OverlayView(QWidget):
         """우클릭 메뉴: 새로고침 / 종료."""
         menu = QMenu(self)
         # 메뉴로 누르면 3분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지)
-        refresh = QAction("지금 새로고침", menu, triggered=lambda *_: self.vm.refresh_async(force=True))
+        refresh = QAction("지금 새로고침", menu, triggered=lambda *_: self._on_refresh())
         # 창만 닫으면 Tool 창이라 프로그램이 안 끝나고 숨은 채로 계속 조회하므로, 앱 전체를 끝낸다
         quit_ = QAction("종료", menu, triggered=QApplication.quit)
         menu.addActions([refresh, quit_])
