@@ -377,9 +377,10 @@ class OverlayView(QWidget):
         for (name, bar, ring, pct, left), row in zip(self.rows, self.vm.rows()):
             label, percent, color, remaining = row
             name.setText(label)
-            bar.set_value(percent, color, track)
-            ring.set_value(percent, color, track)
-            pct.setText(f"{percent:.0f}%")
+            # 퍼센트가 None(하루 넘게 지난 값)이면 게이지는 비우고 숫자 자리에 '?'를 쓴다
+            bar.set_value(percent or 0, color, track)
+            ring.set_value(percent or 0, color, track)
+            pct.setText("?" if percent is None else f"{percent:.0f}%")
             left.setText(remaining)
         text = self.vm.status()
         self.status.setText(text)

@@ -22,6 +22,8 @@ STALE_AFTER = timedelta(minutes=3)
 
 # 사용자가 "지금 새로고침"을 눌러 3분 간격을 건너뛰는 것은 1분에 1번까지만 허용한다 (연타로 막히지 않게).
 MANUAL_GAP = timedelta(minutes=1)
+# 이보다 오래된 사용량은 지금과 많이 다를 수 있어 숫자 대신 '?'로 보여준다
+TOO_OLD = timedelta(days=1)
 
 
 def color_for(percent: float) -> str:
@@ -135,17 +137,21 @@ class OverlayViewModel:
             self._error = error
 
     def rows(self) -> list:
-        """화면에 그릴 줄 목록: (이름, 퍼센트, 색, 남은시간 글자). 아직 데이터가 없으면 빈 목록."""
+        """화면에 그릴 줄 목록: (이름, 퍼센트, 색, 남은시간 글자). 아직 데이터가 없으면 빈 목록.
+        퍼센트가 None이면 값이 하루 넘게 오래돼 믿을 수 없다는 뜻이다 (화면엔 '?')."""
         with self._lock:
-            usage = self._usage
+            usage, fetched_at = self._usage, self._fetched_at
         if not usage:
             return []
         now = datetime.now(timezone.utc)
+        too_old = now - fetched_at >= TOO_OLD
         rows = []
         for name, lim in (("5시간", usage.five_hour), ("주간", usage.seven_day)):
             # 초기화 시각이 이미 지났으면 그 한도는 0부터 다시 시작한 것이므로 옛 숫자 대신 0%로 보여준다
             if lim.resets_at is not None and lim.resets_at <= now:
-                rows.append((name, 0.0, color_for(0), "-"))
+                rows.append((name, None if too_old else 0.0, color_for(0), "-"))
+            elif too_old:
+                rows.append((name, None, color_for(0), format_remaining(lim.resets_at, now)))
             else:
                 rows.append((name, lim.percent, color_for(lim.percent), format_remaining(lim.resets_at, now)))
         return rows

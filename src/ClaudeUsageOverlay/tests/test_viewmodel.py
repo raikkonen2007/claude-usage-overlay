@@ -186,6 +186,14 @@ vm._refresh()
 assert vm.rows()[0][1] == 42.0
 assert vm.status() == "12m 전 기준 · 요청 제한", vm.status()
 
+# 하루 넘게 지난 값은 숫자 대신 None('?')으로, 하루가 안 됐으면 숫자를 그대로
+usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(days=1, minutes=1))
+vm = OverlayViewModel(); vm._refresh()
+assert vm.rows()[0][1] is None and vm.rows()[1][1] is None
+usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(hours=23))
+vm = OverlayViewModel(); vm._refresh()
+assert vm.rows()[0][1] == 42.0
+
 # 초기화 시각이 지난 한도는 옛 숫자 대신 0%, '-'
 past = Usage(Limit(80.0, real_now - timedelta(minutes=1)), Limit(7.0, future))
 usage_api.read_cached_usage = lambda: (past, real_now - timedelta(minutes=1))
