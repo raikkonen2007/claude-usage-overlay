@@ -14,7 +14,7 @@ from PySide6.QtGui import QAction, QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QLayout,
                                QMenu, QPushButton, QSlider, QVBoxLayout, QWidget)
 
-REFRESH_MS = 10_000   # 10초마다 캐시를 다시 읽는다. 서버에는 데이터가 3분보다 오래됐을 때만 묻는다 (ViewModel이 판단)
+REFRESH_MS = 10_000   # 10초마다 캐시를 다시 읽는다. 서버에는 데이터가 2분보다 오래됐을 때만 묻는다 (ViewModel이 판단)
 REDRAW_MS = 1_000     # 남은 시간 표시를 1초마다 다시 그림
 GRIP = 12             # 오른쪽 아래 크기 조절 손잡이 크기(px, 배율 1 기준)
 CLAUDE_ORANGE = QColor("#D97757")
@@ -314,7 +314,7 @@ class OverlayView(QWidget):
 
     # ---------- 새로고침 ----------
     def _on_refresh(self):
-        """새로고침 버튼: 3분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지, ViewModel이 막아 줌)."""
+        """새로고침 버튼: 2분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지, ViewModel이 막아 줌)."""
         self.vm.refresh_async(force=True)
 
     # ---------- 이동 / 크기 조절 ----------
@@ -355,7 +355,7 @@ class OverlayView(QWidget):
     def contextMenuEvent(self, e):
         """우클릭 메뉴: 새로고침 / 종료."""
         menu = QMenu(self)
-        # 메뉴로 누르면 3분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지)
+        # 메뉴로 누르면 2분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지)
         refresh = QAction("지금 새로고침", menu, triggered=lambda *_: self._on_refresh())
         # 창만 닫으면 Tool 창이라 프로그램이 안 끝나고 숨은 채로 계속 조회하므로, 앱 전체를 끝낸다
         quit_ = QAction("종료", menu, triggered=QApplication.quit)

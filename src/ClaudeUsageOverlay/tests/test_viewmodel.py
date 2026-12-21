@@ -152,22 +152,22 @@ vm = OverlayViewModel()
 vm._refresh()
 assert calls == [] and vm.rows()[0][1] == 42.0 and vm.status() == ""
 
-# 서버 조회 간격 3분: 2분 된 캐시는 서버에 묻지 않고, 4분 된 캐시면 묻는다
-usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=2))
+# 서버 조회 간격 2분: 1분 된 캐시는 서버에 묻지 않고, 3분 된 캐시면 묻는다
+usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=1))
 vm = OverlayViewModel()
 vm._refresh()
 assert calls == []
 usage_api.fetch_usage = lambda: (calls.append(1), fresh)[1]
-usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=4))
+usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=3))
 vm = OverlayViewModel()
 vm._refresh()
 assert calls == [1] and vm.status() == ""          # 서버에서 새로 받았으니 'N분 전' 안내 없음
 vm._refresh()
-assert calls == [1]                                 # 방금 받았으니 3분 동안은 다시 묻지 않는다
+assert calls == [1]                                 # 방금 받았으니 2분 동안은 다시 묻지 않는다
 
-# "지금 새로고침"(force): 3분이 안 지났어도 바로 묻는다. 단 1분에 1번까지, 요청 제한 중엔 안 묻는다
+# "지금 새로고침"(force): 2분이 안 지났어도 바로 묻는다. 단 1분에 1번까지, 요청 제한 중엔 안 묻는다
 vm._refresh(force=True)
-assert calls == [1, 1]                              # 3분 간격을 건너뛰고 바로 조회
+assert calls == [1, 1]                              # 2분 간격을 건너뛰고 바로 조회
 vm._refresh(force=True)
 assert calls == [1, 1]                              # 1분 안에 또 누르면 무시
 vm._last_forced -= timedelta(minutes=2)             # 1분이 지났다고 치면
@@ -178,7 +178,7 @@ vm._retry_at = real_now + timedelta(minutes=5)      # 요청 제한 대기 중�
 vm._refresh(force=True)
 assert calls == [1, 1, 1]                           # 직접 눌러도 묻지 않는다
 
-# 캐시가 3분보다 오래됐고 서버도 요청 제한이면: 숫자는 그대로 두고 'N분 전 기준 · 요청 제한'
+# 캐시가 2분보다 오래됐고 서버도 요청 제한이면: 숫자는 그대로 두고 'N분 전 기준 · 요청 제한'
 usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=12))
 usage_api.fetch_usage = _limited
 vm = OverlayViewModel()
