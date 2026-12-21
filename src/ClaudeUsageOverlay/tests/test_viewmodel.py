@@ -25,14 +25,14 @@ assert color_for(100) == ORANGE
 # 남은 시간 글자 확인
 now = datetime(2026, 1, 1, tzinfo=timezone.utc)
 assert format_remaining(now + timedelta(days=2, hours=3, minutes=5), now) == "\u20072d \u20073h"
-assert format_remaining(now + timedelta(hours=1, minutes=5), now) == "01h 05m"
-assert format_remaining(now + timedelta(minutes=12), now) == "00h 12m"
+assert format_remaining(now + timedelta(hours=1, minutes=5), now) == "\u20071h 05m"
+assert format_remaining(now + timedelta(minutes=12), now) == "\u20070h 12m"
 assert format_remaining(now + timedelta(hours=25, minutes=30), now) == "\u20071d \u20071h"
 assert format_remaining(now + timedelta(days=6, hours=10, minutes=5), now) == "\u20076d 10h"  # 빈칸은 숫자 폭만큼
 assert format_remaining(now + timedelta(hours=23, minutes=59), now) == "23h 59m"  # 1일 미만은 시·분
-assert format_remaining(now + timedelta(minutes=59), now) == "00h 59m"  # 1시간 미만도 00h를 붙인다
-assert format_remaining(now + timedelta(minutes=61), now) == "01h 01m"
-assert format_remaining(now - timedelta(minutes=1), now) == "00h 00m"  # 이미 지났으면 0분
+assert format_remaining(now + timedelta(minutes=59), now) == "\u20070h 59m"  # 1시간 미만도 00h를 붙인다
+assert format_remaining(now + timedelta(minutes=61), now) == "\u20071h 01m"
+assert format_remaining(now - timedelta(minutes=1), now) == "\u20070h 00m"  # 이미 지났으면 0분
 
 from data import usage_api
 from ui.viewmodel import OverlayViewModel
@@ -184,7 +184,7 @@ usage_api.fetch_usage = _limited
 vm = OverlayViewModel()
 vm._refresh()
 assert vm.rows()[0][1] == 42.0
-assert vm.status() == "00h 12m 전 기준 · 요청 제한", vm.status()
+assert vm.status() == "\u20070h 12m 전 기준 · 요청 제한", vm.status()
 
 # 하루 넘게 지난 값은 숫자 대신 None('?')으로, 하루가 안 됐으면 숫자를 그대로
 usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(days=1, minutes=1))

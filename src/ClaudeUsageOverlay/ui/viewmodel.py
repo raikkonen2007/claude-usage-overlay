@@ -36,8 +36,9 @@ def color_for(percent: float) -> str:
 
 
 def format_remaining(resets_at, now: datetime) -> str:
-    """초기화까지 남은 시간을 '6d 10h', '01h 05m', '00h 12m' 같은 짧은 글로 만든다.
-    1일 이상 남았으면 날짜와 시간('1d 1h'), 그보다 적으면 1시간 미만이어도 '00h'를 붙여 칸을 맞춘다.
+    """초기화까지 남은 시간을 '6d 10h', ' 1h 05m', ' 0h 12m' 같은 짧은 글로 만든다.
+    1일 이상 남았으면 날짜와 시간('1d 1h'), 그보다 적으면 1시간 미만이어도 '0h'를 붙인다.
+    시간이 한 자리면 앞에 숫자 폭만큼의 빈칸(안 보이는 0)을 넣어 h·d 글자의 세로 줄을 맞춘다.
     초기화 시각이 없으면(아직 한도 창이 시작 전) '-'를 돌려준다."""
     if resets_at is None:
         return "-"
@@ -48,7 +49,7 @@ def format_remaining(resets_at, now: datetime) -> str:
         # 한 자리 숫자 앞에는 숫자 폭만큼의 빈칸(FIGURE SPACE)을 넣는다.
         # 화면엔 안 보이지만 '04h 22m'과 ' 4d 11h'의 h·d 글자가 세로로 줄이 맞는다.
         return f"{days:\u2007>2}d {hours:\u2007>2}h"
-    return f"{hours:02d}h {mins:02d}m"
+    return f"{hours:\u2007>2}h {mins:02d}m"
 
 
 class OverlayViewModel:
@@ -155,7 +156,7 @@ class OverlayViewModel:
         return rows
 
     def status(self) -> str:
-        """상태 줄 글자. 데이터가 있으면 숫자는 계속 보여주고, 오래됐을 때만 '00h 12m 전 기준'처럼 이유를 덧붙인다."""
+        """상태 줄 글자. 데이터가 있으면 숫자는 계속 보여주고, 오래됐을 때만 ' 0h 12m 전 기준'처럼 이유를 덧붙인다."""
         now = datetime.now(timezone.utc)
         with self._lock:
             if not self._usage:
