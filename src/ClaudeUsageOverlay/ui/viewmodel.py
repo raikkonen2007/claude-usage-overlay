@@ -22,12 +22,20 @@ STALE_AFTER = timedelta(minutes=2)
 
 # 사용자가 "지금 새로고침"을 눌러 2분 간격을 건너뛰는 것은 1분에 1번까지만 허용한다 (연타로 막히지 않게).
 MANUAL_GAP = timedelta(minutes=1)
+# 새로고침을 눌렀는데 조회하지 않았을 때, 그 이유를 상태 줄에 보여주는 시간
+NOTICE_FOR = timedelta(seconds=4)
+
+# 'N분 전 기준' 안내는 이만큼 지나야 띄운다. 조회는 10초마다 확인할 때 나가므로 STALE_AFTER보다 조금 늦는데,
+# 둘을 같게 두면 정상일 때도 조회 직전마다 안내가 깜빡인다.
+NOTICE_AFTER = timedelta(minutes=3)
+
 # 이보다 오래된 사용량은 지금과 많이 다를 수 있어 숫자 대신 '?'로 보여준다
 TOO_OLD = timedelta(days=1)
 
 
 def color_for(percent: float) -> str:
-    """사용률에 맞는 막대 색을 고른다."""
+    """사용률에 맞는 막대 색을 고른다. 화면 숫자와 색이 어긋나지 않게(49.6 → '50%' → 노랑) 반올림한 값으로 고른다."""
+    percent = round(percent)
     if percent >= 80:
         return ORANGE
     if percent >= 50:
@@ -62,6 +70,8 @@ class OverlayViewModel:
         self._error = None      # 마지막 오류 문구 (성공하면 None)
         self._retry_at = None   # 요청 제한(429)에 걸렸을 때 다시 물어봐도 되는 시각
         self._backoff_min = 0   # 지금 기다리는 분 수 (걸릴 때마다 1→2→4→8→16→30분)
+        self._fail_until = None # 그 밖의 오류(토큰 만료, 인터넷 끊김 등) 뒤 자동 조회를 쉬는 시각
+        self._notice = None     # 새로고침을 눌렀지만 조회하지 않은 이유: (글자, 사라질 시각)
         self._busy = False      # 조회가 진행 중인지 (같은 요청이 동시에 여러 번 나가는 것 방지)
         self._last_forced = None  # "지금 새로고침"으로 서버에 마지막으로 물은 시각
         self._lock = threading.Lock()
@@ -100,15 +110,23 @@ class OverlayViewModel:
     def _needs_fetch(self, force: bool = False) -> bool:
         """서버에 물어야 하는지 판단한다.
         - 요청 제한(429) 대기 중이면: 직접 요청이라도 묻지 않는다.
+        - 다른 오류가 났으면: 2분 동안 자동으로는 다시 묻지 않는다 (직접 요청은 된다).
         - 직접 요청(force)이면: 마지막 직접 요청에서 1분이 지났을 때만 바로 묻는다.
         - 그 밖에는: 데이터가 2분보다 오래됐을 때만 묻는다."""
         now = datetime.now(timezone.utc)
         with self._lock:
             if self._retry_at and now < self._retry_at:
+                if force:
+                    wait_min = int((self._retry_at - now).total_seconds()) // 60 + 1
+                    self._notice = (f"요청 제한 중: {wait_min}분 후 가능", now + NOTICE_FOR)
                 return False
             if force and (self._last_forced is None or now - self._last_forced >= MANUAL_GAP):
                 self._last_forced = now
                 return True
+            if force:
+                self._notice = ("새로고침은 1분에 1번만 가능", now + NOTICE_FOR)
+            if self._fail_until and now < self._fail_until:
+                return False
             return self._fetched_at is None or now - self._fetched_at >= STALE_AFTER
 
     def _fetch(self) -> None:
@@ -120,6 +138,8 @@ class OverlayViewModel:
             usage, error = None, "토큰 만료: Claude Code를 한 번 실행하세요"
         except usage_api.RateLimitedError:
             usage, error, limited = None, None, True
+        except usage_api.FormatChangedError:
+            usage, error = None, "응답 형식이 바뀜: 새 버전을 확인하세요"
         except urllib.error.HTTPError as e:  # 서버 오류: 원인을 알 수 있게 상태 코드를 보여준다
             usage, error = None, f"조회 실패: HTTP {e.code}"
         except Exception as e:  # 네트워크 끊김 등: 앱이 죽지 않고 화면에 알린다
@@ -133,6 +153,8 @@ class OverlayViewModel:
                 self._backoff_min, self._retry_at = 0, None
             if usage:
                 self._usage, self._fetched_at = usage, datetime.now(timezone.utc)
+            # 오류가 났을 때 10초마다 계속 묻지 않도록, 평소 조회 간격만큼 쉰다
+            self._fail_until = datetime.now(timezone.utc) + STALE_AFTER if error else None
             self._error = error
 
     def rows(self) -> list:
@@ -159,16 +181,18 @@ class OverlayViewModel:
         """상태 줄 글자. 데이터가 있으면 숫자는 계속 보여주고, 오래됐을 때만 ' 0h 12m 전 기준'처럼 이유를 덧붙인다."""
         now = datetime.now(timezone.utc)
         with self._lock:
+            if self._notice and now < self._notice[1]:
+                return self._notice[0]
             if not self._usage:
                 if self._retry_at:
                     return f"요청 제한: {format_remaining(self._retry_at, now)} 후 재시도"
                 return self._error or "불러오는 중..."
             parts = []
-            if now - self._fetched_at >= STALE_AFTER:
+            if now - self._fetched_at >= NOTICE_AFTER:
                 parts.append(f"{format_remaining(now, self._fetched_at)} 전 기준")
-            if self._retry_at:
-                parts.append("요청 제한")
-            elif self._error:
+                if self._retry_at:   # 숫자가 최신이면(캐시로 갱신됨) 요청 제한은 알릴 필요가 없다
+                    parts.append("요청 제한")
+            if self._error:
                 parts.append(self._error)
             return " · ".join(parts)
 

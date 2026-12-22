@@ -29,6 +29,10 @@ class RateLimitedError(Exception):
     """너무 자주 물어봐서 서버가 잠시 막았을 때(429) 쓰는 예외."""
 
 
+class FormatChangedError(ValueError):
+    """응답에 있어야 할 항목이 없을 때 쓰는 예외. 형식이 바뀐 것을 0%로 잘못 보여주지 않기 위한 것이다."""
+
+
 @dataclass
 class Limit:
     """한도 하나(5시간 또는 주간)의 사용률과 초기화 시각."""
@@ -55,8 +59,10 @@ def _read_token() -> str:
 def _parse_limit(raw: Optional[dict]) -> Limit:
     """서버 응답의 한도 항목 하나를 Limit 객체로 바꾼다.
     한동안 안 써서 한도 창이 아직 시작되지 않았으면 항목이나 시각이 비어(null) 올 수 있어 0%로 본다."""
-    if not raw:
+    if raw is None:
         return Limit(0.0, None)
+    if "utilization" not in raw:
+        raise FormatChangedError("utilization 항목이 없음")
     percent = raw.get("utilization_precise")
     if percent is None:
         percent = raw.get("utilization") or 0
@@ -88,20 +94,23 @@ def fetch_usage() -> Usage:
 
 
 def _parse_usage(data: dict) -> Usage:
-    """서버 응답(또는 같은 모양의 캐시)을 Usage로 바꾼다."""
+    """서버 응답(또는 같은 모양의 캐시)을 Usage로 바꾼다.
+    값이 null인 것은 '아직 안 씀'이지만, 항목 자체가 없으면 형식이 바뀐 것이므로 오류로 알린다."""
+    if "five_hour" not in data or "seven_day" not in data:
+        raise FormatChangedError("five_hour 또는 seven_day 항목이 없음")
     return Usage(
-        five_hour=_parse_limit(data.get("five_hour")),
-        seven_day=_parse_limit(data.get("seven_day")),
+        five_hour=_parse_limit(data["five_hour"]),
+        seven_day=_parse_limit(data["seven_day"]),
     )
 
 
 def read_cached_usage() -> Optional[Tuple[Usage, datetime]]:
     """Claude Code가 ~/.claude.json에 저장해 둔 사용량과 그 조회 시각을 읽는다.
-    파일이 없거나, 항목이 없거나, Claude Code가 쓰는 도중이라 깨져 있으면 None."""
+    파일이 없거나, 항목이 없거나 비었거나, Claude Code가 쓰는 도중이라 깨져 있으면 None."""
     try:
         with open(CLAUDE_CONFIG_PATH, encoding="utf-8") as f:
             cached = json.load(f)["cachedUsageUtilization"]
         fetched_at = datetime.fromtimestamp(cached["fetchedAtMs"] / 1000, timezone.utc)
         return _parse_usage(cached["utilization"]), fetched_at
-    except (OSError, KeyError, TypeError, ValueError):
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
         return None

@@ -5,7 +5,6 @@
 import json
 import os
 
-# 프로그램 폴더 옆에 settings.json을 둔다.
 # %AppData%\ClaudeUsageOverlay\settings.json 에 둔다.
 # exe로 실행하면 프로그램 폴더가 매번 임시 폴더로 풀리므로, 코드 옆에 두면 설정이 사라지기 때문.
 SETTINGS_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "ClaudeUsageOverlay")
@@ -21,7 +20,7 @@ def load() -> dict:
     try:
         with open(SETTINGS_PATH, encoding="utf-8") as f:
             return {**DEFAULTS, **json.load(f)}
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):  # TypeError: json이지만 {...} 모양이 아닐 때 (예: null)
         return dict(DEFAULTS)
 
 

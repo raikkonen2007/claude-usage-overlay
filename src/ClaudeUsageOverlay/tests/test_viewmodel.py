@@ -16,9 +16,11 @@ from ui.viewmodel import GREEN, ORANGE, YELLOW, color_for, format_remaining
 
 # 색 경계값 확인
 assert color_for(0) == GREEN
-assert color_for(49.9) == GREEN
+assert color_for(49.4) == GREEN
+assert color_for(49.6) == YELLOW      # 화면에 50%로 보이므로 색도 노랑
 assert color_for(50) == YELLOW
-assert color_for(79.9) == YELLOW
+assert color_for(79.4) == YELLOW
+assert color_for(79.6) == ORANGE      # 화면에 80%로 보이므로 색도 주황
 assert color_for(80) == ORANGE
 assert color_for(100) == ORANGE
 
@@ -30,7 +32,7 @@ assert format_remaining(now + timedelta(minutes=12), now) == "\u20070h 12m"
 assert format_remaining(now + timedelta(hours=25, minutes=30), now) == "\u20071d \u20071h"
 assert format_remaining(now + timedelta(days=6, hours=10, minutes=5), now) == "\u20076d 10h"  # 빈칸은 숫자 폭만큼
 assert format_remaining(now + timedelta(hours=23, minutes=59), now) == "23h 59m"  # 1일 미만은 시·분
-assert format_remaining(now + timedelta(minutes=59), now) == "\u20070h 59m"  # 1시간 미만도 00h를 붙인다
+assert format_remaining(now + timedelta(minutes=59), now) == "\u20070h 59m"  # 1시간 미만도 0h를 붙인다
 assert format_remaining(now + timedelta(minutes=61), now) == "\u20071h 01m"
 assert format_remaining(now - timedelta(minutes=1), now) == "\u20070h 00m"  # 이미 지났으면 0분
 
@@ -56,7 +58,27 @@ with open(tmp, "w", encoding="utf-8") as f:
 cached_usage, cached_at = usage_api.read_cached_usage()
 assert cached_usage.five_hour.percent == 9.6 and cached_usage.seven_day.percent == 1.3
 assert cached_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump({"cachedUsageUtilization": {"fetchedAtMs": 1, "utilization": None}}, f)
+assert usage_api.read_cached_usage() is None                  # 사용량이 비어(null) 있어도 멈추지 않고 None
 usage_api.CLAUDE_CONFIG_PATH = real_config_path
+
+# 응답 형식이 바뀌면(항목 자체가 없으면) 0%로 보여주지 않고 오류를 낸다
+for bad in ({}, {"five_hour": None}, {"five_hour": {"new_name": 5}, "seven_day": None}):
+    try:
+        usage_api._parse_usage(bad)
+        assert False, bad
+    except usage_api.FormatChangedError:
+        pass
+
+# 설정 파일이 json이지만 {...} 모양이 아니어도 기본값으로 켜진다
+from data import settings_store
+
+real_settings_path, settings_store.SETTINGS_PATH = settings_store.SETTINGS_PATH, tmp
+with open(tmp, "w", encoding="utf-8") as f:
+    f.write("null")
+assert settings_store.load() == settings_store.DEFAULTS
+settings_store.SETTINGS_PATH = real_settings_path
 
 # 요청 제한(429) 대기: 서버 대신 가짜 함수를 끼워 넣어 확인한다 (실제 서버는 부르지 않음)
 
@@ -99,8 +121,9 @@ def _http503():
 
 
 usage_api.fetch_usage = _http503
-vm._retry_at = None
 vm._refresh()
+assert vm.status() == "조회 실패: OSError"   # 오류 뒤 2분 동안은 자동으로 다시 묻지 않는다
+vm._refresh(force=True)                      # 직접 누르면 바로 묻는다
 assert vm.status() == "조회 실패: HTTP 503"
 
 # 조회 중에 새로고침을 또 누르면 두 번째 요청은 보내지 않는다
@@ -125,6 +148,7 @@ for t in threading.enumerate():
     if t is not threading.current_thread() and t.daemon:
         t.join(3)
 assert len(calls) == 1 and not vm._busy   # 요청은 1번만, 끝나면 다시 조회 가능
+vm._fail_until = None                     # 오류 뒤 쉬는 시간이 지났다고 치고
 vm.refresh_async()
 for t in threading.enumerate():
     if t is not threading.current_thread() and t.daemon:
@@ -169,14 +193,24 @@ assert calls == [1]                                 # 방금 받았으니 2분 �
 vm._refresh(force=True)
 assert calls == [1, 1]                              # 2분 간격을 건너뛰고 바로 조회
 vm._refresh(force=True)
-assert calls == [1, 1]                              # 1분 안에 또 누르면 무시
+assert calls == [1, 1]                              # 1분 안에 또 누르면 무시하고
+assert vm.status() == "새로고침은 1분에 1번만 가능"  # 이유를 잠깐 보여준다
+vm._notice = None
 vm._last_forced -= timedelta(minutes=2)             # 1분이 지났다고 치면
 vm._refresh(force=True)
 assert calls == [1, 1, 1]                           # 다시 조회
 vm._last_forced = None
 vm._retry_at = real_now + timedelta(minutes=5)      # 요청 제한 대기 중이면
 vm._refresh(force=True)
-assert calls == [1, 1, 1]                           # 직접 눌러도 묻지 않는다
+assert calls == [1, 1, 1]                           # 직접 눌러도 묻지 않고
+assert vm.status().startswith("요청 제한 중: ")     # 이유를 잠깐 보여준다
+vm._notice = None
+assert vm.status() == ""                            # 숫자가 최신이면 '요청 제한'은 띄우지 않는다
+
+# 2분이 막 지나 다음 조회를 기다리는 몇 초 동안은 'N분 전' 안내가 깜빡이지 않는다
+vm._fetched_at = datetime.now(timezone.utc) - timedelta(minutes=2, seconds=10)
+vm._retry_at = None
+assert vm.status() == ""
 
 # 캐시가 2분보다 오래됐고 서버도 요청 제한이면: 숫자는 그대로 두고 'N분 전 기준 · 요청 제한'
 usage_api.read_cached_usage = lambda: (fresh, real_now - timedelta(minutes=12))
