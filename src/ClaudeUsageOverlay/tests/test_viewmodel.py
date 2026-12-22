@@ -52,11 +52,11 @@ with open(tmp, "w", encoding="utf-8") as f:
         "utilization": {
             "five_hour": {"utilization": 10, "utilization_precise": 9.6,
                           "resets_at": "2026-01-01T03:00:00+00:00"},
-            "seven_day": {"utilization": 2, "utilization_precise": 1.3,
+            "seven_day": {"utilization": 25, "utilization_precise": 24.2,
                           "resets_at": "2026-01-07T00:00:00+00:00"},
         }}}, f)
 cached_usage, cached_at = usage_api.read_cached_usage()
-assert cached_usage.five_hour.percent == 9.6 and cached_usage.seven_day.percent == 1.3
+assert cached_usage.five_hour.percent == 10 and cached_usage.seven_day.percent == 25  # Claude 화면과 같은 올림 값
 assert cached_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
 with open(tmp, "w", encoding="utf-8") as f:
     json.dump({"cachedUsageUtilization": {"fetchedAtMs": 1, "utilization": None}}, f)

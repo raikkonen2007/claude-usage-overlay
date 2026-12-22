@@ -63,9 +63,9 @@ def _parse_limit(raw: Optional[dict]) -> Limit:
         return Limit(0.0, None)
     if "utilization" not in raw:
         raise FormatChangedError("utilization 항목이 없음")
-    percent = raw.get("utilization_precise")
-    if percent is None:
-        percent = raw.get("utilization") or 0
+    # 소수점이 있는 utilization_precise(예: 24.2)도 오지만, Claude 화면은 올림한 utilization(25)을 보여준다.
+    # 반올림해서 쓰면 Claude보다 1% 낮게 보일 수 있어, 같은 값을 그대로 쓴다.
+    percent = raw["utilization"] or 0
     resets_at = raw.get("resets_at")
     return Limit(float(percent), datetime.fromisoformat(resets_at) if resets_at else None)
 
