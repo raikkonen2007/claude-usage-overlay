@@ -21,6 +21,9 @@ jobs:
       - name: Test
         run: python src/ClaudeUsageOverlay/tests/test_viewmodel.py
 
+      - name: Test window
+        run: python src/ClaudeUsageOverlay/tests/test_overlay_view.py
+
       - name: Build
         run: >
           pyinstaller --noconfirm --onefile --windowed --name ClaudeUsageOverlay

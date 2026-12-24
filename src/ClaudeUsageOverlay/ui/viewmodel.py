@@ -6,10 +6,12 @@ ViewModel: 화면(View)과 데이터(usage_api, settings_store) 사이의 중간
 - 창 위치와 '항상 위' 상태를 저장한다.
 화면 코드는 Qt만 알고, 이 파일은 Qt를 모른다.
 """
+import math
 import threading
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
+from data import error_log
 from data import settings_store
 from data import usage_api
 
@@ -20,14 +22,21 @@ GREEN, YELLOW, ORANGE = "#4caf50", "#ffc107", "#ff9800"
 # 그 전에는 Claude Code가 저장해 둔 캐시만 읽어서 요청 제한(429)에 걸리지 않게 한다.
 STALE_AFTER = timedelta(minutes=2)
 
+# 요청 제한(429)에 걸리면 그 뒤 1시간 동안은 위 간격을 5분으로 늘린다.
+# 풀리자마자 2분 간격으로 돌아가면, 같은 토큰을 쓰는 Claude Code의 요청과 합쳐져 곧 또 막히기 때문이다.
+SLOW_FOR = timedelta(hours=1)
+SLOW_STALE_AFTER = timedelta(minutes=5)
+# 서버가 알려준 대기 시간(초)은 그대로 따르되, 이상하게 큰 값이 와도 1시간 뒤에는 한 번 다시 물어본다.
+MAX_SERVER_WAIT_SEC = 3600
+
 # 사용자가 "지금 새로고침"을 눌러 2분 간격을 건너뛰는 것은 1분에 1번까지만 허용한다 (연타로 막히지 않게).
 MANUAL_GAP = timedelta(minutes=1)
 # 새로고침을 눌렀는데 조회하지 않았을 때, 그 이유를 상태 줄에 보여주는 시간
 NOTICE_FOR = timedelta(seconds=4)
 
-# 'N분 전 기준' 안내는 이만큼 지나야 띄운다. 조회는 10초마다 확인할 때 나가므로 STALE_AFTER보다 조금 늦는데,
-# 둘을 같게 두면 정상일 때도 조회 직전마다 안내가 깜빡인다.
-NOTICE_AFTER = timedelta(minutes=3)
+# 'N분 전 기준' 안내는 조회 간격보다 이만큼 더 지나야 띄운다. 조회는 10초마다 확인할 때 나가므로 간격보다 조금 늦는데,
+# 여유를 안 두면 정상일 때도 조회 직전마다 안내가 깜빡인다.
+NOTICE_MARGIN = timedelta(minutes=1)
 
 # 이보다 오래된 사용량은 지금과 많이 다를 수 있어 숫자 대신 '?'로 보여준다
 TOO_OLD = timedelta(days=1)
@@ -70,6 +79,8 @@ class OverlayViewModel:
         self._error = None      # 마지막 오류 문구 (성공하면 None)
         self._retry_at = None   # 요청 제한(429)에 걸렸을 때 다시 물어봐도 되는 시각
         self._backoff_min = 0   # 지금 기다리는 분 수 (걸릴 때마다 1→2→4→8→16→30분)
+        self._limited_at = None # 요청 제한(429)에 마지막으로 걸린 시각 (그 뒤 1시간은 천천히 묻는다)
+        self._logged = None     # 기록 파일에 마지막으로 적은 에러 (같은 줄이 계속 쌓이는 것 방지)
         self._fail_until = None # 그 밖의 오류(토큰 만료, 인터넷 끊김 등) 뒤 자동 조회를 쉬는 시각
         self._notice = None     # 새로고침을 눌렀지만 조회하지 않은 이유: (글자, 사라질 시각)
         self._busy = False      # 조회가 진행 중인지 (같은 요청이 동시에 여러 번 나가는 것 방지)
@@ -107,12 +118,18 @@ class OverlayViewModel:
             if self._fetched_at is None or fetched_at > self._fetched_at:
                 self._usage, self._fetched_at, self._error = usage, fetched_at, None
 
+    def _fetch_gap(self, now: datetime) -> timedelta:
+        """지금 쓸 서버 조회 간격. 평소엔 2분, 요청 제한에 걸린 지 1시간이 안 지났으면 5분. (잠금 안에서 부른다)"""
+        if self._limited_at and now - self._limited_at < SLOW_FOR:
+            return SLOW_STALE_AFTER
+        return STALE_AFTER
+
     def _needs_fetch(self, force: bool = False) -> bool:
         """서버에 물어야 하는지 판단한다.
         - 요청 제한(429) 대기 중이면: 직접 요청이라도 묻지 않는다.
         - 다른 오류가 났으면: 2분 동안 자동으로는 다시 묻지 않는다 (직접 요청은 된다).
         - 직접 요청(force)이면: 마지막 직접 요청에서 1분이 지났을 때만 바로 묻는다.
-        - 그 밖에는: 데이터가 2분보다 오래됐을 때만 묻는다."""
+        - 그 밖에는: 데이터가 조회 간격(평소 2분, 막힌 뒤 1시간은 5분)보다 오래됐을 때만 묻는다."""
         now = datetime.now(timezone.utc)
         with self._lock:
             if self._retry_at and now < self._retry_at:
@@ -127,35 +144,54 @@ class OverlayViewModel:
                 self._notice = ("새로고침은 1분에 1번만 가능", now + NOTICE_FOR)
             if self._fail_until and now < self._fail_until:
                 return False
-            return self._fetched_at is None or now - self._fetched_at >= STALE_AFTER
+            return self._fetched_at is None or now - self._fetched_at >= self._fetch_gap(now)
 
     def _fetch(self) -> None:
         """서버에 직접 조회. 결과나 오류를 잠금 안에서 저장한다 (스레드 간 충돌 방지)."""
-        limited = False
+        limited = None  # 요청 제한(429)에 걸렸으면 그 예외 (서버가 알려준 대기 시간이 들어 있다)
+        detail = ""     # 화면엔 짧게 보여주고, 기록 파일에만 남길 자세한 원인
         try:
             usage, error = usage_api.fetch_usage(), None
-        except usage_api.TokenExpiredError:
-            usage, error = None, "토큰 만료: Claude Code를 한 번 실행하세요"
-        except usage_api.RateLimitedError:
-            usage, error, limited = None, None, True
-        except usage_api.FormatChangedError:
-            usage, error = None, "응답 형식이 바뀜: 새 버전을 확인하세요"
+        except usage_api.TokenExpiredError as e:
+            usage, error, detail = None, "토큰 만료: Claude Code를 한 번 실행하세요", str(e)
+        except usage_api.RateLimitedError as e:
+            usage, error, limited = None, None, e
+        except usage_api.FormatChangedError as e:
+            usage, error, detail = None, "응답 형식이 바뀜: 새 버전을 확인하세요", str(e)
         except urllib.error.HTTPError as e:  # 서버 오류: 원인을 알 수 있게 상태 코드를 보여준다
             usage, error = None, f"조회 실패: HTTP {e.code}"
-        except Exception as e:  # 네트워크 끊김 등: 앱이 죽지 않고 화면에 알린다
+        except OSError as e:  # 네트워크 끊김 등. '연결 시간 초과' 같은 구체적인 이유는 기록 파일에 남긴다
+            usage, error, detail = None, f"조회 실패: {type(e).__name__}", str(e)
+        except Exception as e:  # 그 밖의 예외: 글 속에 로그인 토큰이 섞여 있을 수 있어 종류만 남긴다
             usage, error = None, f"조회 실패: {type(e).__name__}"
+        now = datetime.now(timezone.utc)
+        message = f"{error} ({detail})" if detail else error  # 기록 파일에 적을 글 (성공이면 None)
         with self._lock:
             if limited:
                 # 걸릴 때마다 대기 시간을 두 배로 (최대 30분). 첫 대기는 1분: 시작할 때처럼 잠깐 막힌 경우 빨리 회복하려고
                 self._backoff_min = min(30, self._backoff_min * 2 or 1)
-                self._retry_at = datetime.now(timezone.utc) + timedelta(minutes=self._backoff_min)
+                # 서버가 더 긴 대기 시간을 알려줬으면 그때까지 기다린다. 그 전에 물어도 거절만 당하기 때문이다
+                wait = max(timedelta(minutes=self._backoff_min),
+                           timedelta(seconds=min(limited.retry_after, MAX_SERVER_WAIT_SEC)))
+                self._retry_at, self._limited_at = now + wait, now
+                message = f"요청 제한(429): {math.ceil(wait / timedelta(minutes=1))}분 뒤 다시 시도"
+                if limited.retry_after:
+                    message += f" (서버가 알려준 대기 {limited.retry_after}초)"
             else:
                 self._backoff_min, self._retry_at = 0, None
             if usage:
-                self._usage, self._fetched_at = usage, datetime.now(timezone.utc)
+                self._usage, self._fetched_at = usage, now
             # 오류가 났을 때 10초마다 계속 묻지 않도록, 평소 조회 간격만큼 쉰다
-            self._fail_until = datetime.now(timezone.utc) + STALE_AFTER if error else None
+            self._fail_until = now + STALE_AFTER if error else None
             self._error = error
+        self._log_change(message)
+
+    def _log_change(self, message) -> None:
+        """조회 결과를 기록 파일에 남긴다. 화면 상태 줄은 다음 성공 때 지워져서, 나중에 원인을 볼 수 없기 때문이다.
+        밤새 토큰이 만료된 때처럼 같은 에러가 이어지면 처음 한 번만 적고, 풀리면 '정상으로 돌아옴'을 적는다."""
+        if message != self._logged:
+            error_log.write(message or "정상으로 돌아옴")
+            self._logged = message
 
     def rows(self) -> list:
         """화면에 그릴 줄 목록: (이름, 퍼센트, 색, 남은시간 글자). 아직 데이터가 없으면 빈 목록.
@@ -188,7 +224,7 @@ class OverlayViewModel:
                     return f"요청 제한: {format_remaining(self._retry_at, now)} 후 재시도"
                 return self._error or "불러오는 중..."
             parts = []
-            if now - self._fetched_at >= NOTICE_AFTER:
+            if now - self._fetched_at >= self._fetch_gap(now) + NOTICE_MARGIN:
                 parts.append(f"{format_remaining(now, self._fetched_at)} 전 기준")
                 if self._retry_at:   # 숫자가 최신이면(캐시로 갱신됨) 요청 제한은 알릴 필요가 없다
                     parts.append("요청 제한")

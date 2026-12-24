@@ -9,6 +9,7 @@
 """
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -22,11 +23,16 @@ CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
 
 
 class TokenExpiredError(Exception):
-    """토큰이 없거나 만료되어 서버가 거절했을 때 쓰는 예외."""
+    """토큰이 없거나 만료됐을 때 쓰는 예외. 괄호 안의 글은 에러 기록 파일에 자세한 이유로 남는다."""
 
 
 class RateLimitedError(Exception):
-    """너무 자주 물어봐서 서버가 잠시 막았을 때(429) 쓰는 예외."""
+    """너무 자주 물어봐서 서버가 잠시 막았을 때(429) 쓰는 예외.
+    retry_after = 서버가 "이만큼 뒤에 다시 물어봐"라고 알려준 시간(초). 알려주지 않았으면 0."""
+
+    def __init__(self, retry_after: int = 0):
+        super().__init__("요청 제한")
+        self.retry_after = retry_after
 
 
 class FormatChangedError(ValueError):
@@ -48,12 +54,25 @@ class Usage:
 
 
 def _read_token() -> str:
-    """credentials 파일에서 액세스 토큰을 꺼낸다. 매번 새로 읽어 Claude Code가 갱신한 토큰을 따라간다."""
+    """credentials 파일에서 액세스 토큰을 꺼낸다. 매번 새로 읽어 Claude Code가 갱신한 토큰을 따라간다.
+    이미 만료된 토큰은 보내 봐야 거절만 당하므로(밤새 켜 두면 2분마다 한 번씩), 서버에 묻지 않고 바로 알린다."""
     try:
         with open(CREDENTIALS_PATH, encoding="utf-8") as f:
-            return json.load(f)["claudeAiOauth"]["accessToken"]
-    except (OSError, KeyError, ValueError) as e:
+            oauth = json.load(f)["claudeAiOauth"]
+        token, expires_ms = oauth["accessToken"], oauth.get("expiresAt")
+    except (OSError, KeyError, TypeError, ValueError) as e:
         raise TokenExpiredError("로그인 정보를 찾을 수 없음") from e
+    # 만료 시각은 1970년부터 센 밀리초다. 적혀 있지 않으면 만료 여부는 서버의 판단에 맡긴다
+    if expires_ms and expires_ms / 1000 <= time.time():
+        raise TokenExpiredError("만료 시각이 지나 서버에 묻지 않음")
+    return token
+
+
+def _retry_after(headers) -> int:
+    """429 응답에서 서버가 알려준 대기 시간(Retry-After, 초)을 꺼낸다.
+    이 서버는 0으로 주거나 아예 안 줄 때도 있다. 없거나 숫자가 아니면 0."""
+    value = headers.get("Retry-After", "")
+    return int(value) if value.isdecimal() else 0
 
 
 def _parse_limit(raw: Optional[dict]) -> Limit:
@@ -75,20 +94,22 @@ def fetch_usage() -> Usage:
     req = urllib.request.Request(
         USAGE_URL,
         headers={
-            "Authorization": "Bearer " + _read_token(),
             "anthropic-beta": "oauth-2025-04-20",
             "User-Agent": "usage-overlay",
         },
     )
+    # 보통 헤더는 서버가 다른 주소로 넘길 때(redirect) 그 주소로도 따라간다.
+    # 로그인 토큰은 Anthropic 서버에만 가야 하므로, 따라가지 않는 헤더로 넣는다.
+    req.add_unredirected_header("Authorization", "Bearer " + _read_token())
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         # 401/403 = 토큰 만료. 다른 오류는 그대로 올려 화면에 표시한다.
         if e.code in (401, 403):
-            raise TokenExpiredError("토큰 만료") from e
+            raise TokenExpiredError(f"서버가 거절함, HTTP {e.code}") from e
         if e.code == 429:
-            raise RateLimitedError("요청 제한") from e
+            raise RateLimitedError(_retry_after(e.headers)) from e
         raise
     return _parse_usage(data)
 

@@ -3,10 +3,13 @@ ViewModel의 계산 함수(색 고르기, 남은 시간 글자), Claude Code 캐
 확인하는 간단한 자체 테스트.
 실행: python src/ClaudeUsageOverlay/tests/test_viewmodel.py  → "OK"가 나오면 통과.
 """
+import http.server
 import json
 import os
 import sys
 import tempfile
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 # 어디서 실행하든 프로그램 폴더(src/ClaudeUsageOverlay)의 data, ui 패키지를 찾을 수 있게 한다.
@@ -80,15 +83,85 @@ with open(tmp, "w", encoding="utf-8") as f:
 assert settings_store.load() == settings_store.DEFAULTS
 settings_store.SETTINGS_PATH = real_settings_path
 
+# 토큰 읽기: 만료 시각이 지났으면 서버에 묻지 않고 바로 알리고, 시각이 안 적혀 있으면 그대로 쓴다
+
+
+def _write_token(**extra):
+    """가짜 토큰이 든 로그인 파일을 임시 폴더에 만든다."""
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"claudeAiOauth": {"accessToken": "fake-token", **extra}}, f)
+
+
+usage_api.CREDENTIALS_PATH = tmp
+_write_token(expiresAt=time.time() * 1000 - 1)
+try:
+    usage_api._read_token()
+    assert False, "만료된 토큰을 그대로 돌려줌"
+except usage_api.TokenExpiredError:
+    pass
+_write_token()
+assert usage_api._read_token() == "fake-token"
+_write_token(expiresAt=time.time() * 1000 + 3_600_000)
+assert usage_api._read_token() == "fake-token"
+
+# 실제 통신 확인: 이 PC 안에 가짜 서버를 띄우고 가짜 토큰으로 묻는다
+got_tokens = []
+
+
+class _FakeServer(http.server.BaseHTTPRequestHandler):
+    """/limited는 요청 제한(429)을, /redirect는 다른 주소로 넘기는 것을 흉내 낸다."""
+
+    def do_GET(self):
+        got_tokens.append(self.headers.get("Authorization"))
+        if self.path == "/limited":
+            self.send_response(429)
+            self.send_header("Retry-After", "471")
+        elif self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/moved")
+        else:
+            self.send_response(401)
+        self.end_headers()
+
+    def log_message(self, *_):
+        """요청마다 화면에 찍는 기본 기록을 끈다."""
+
+
+server = http.server.HTTPServer(("127.0.0.1", 0), _FakeServer)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+real_url = usage_api.USAGE_URL
+usage_api.USAGE_URL = f"http://127.0.0.1:{server.server_port}/limited"
+try:
+    usage_api.fetch_usage()
+    assert False, "429인데 오류가 안 남"
+except usage_api.RateLimitedError as e:
+    assert e.retry_after == 471                # 서버가 알려준 대기 시간을 읽는다
+usage_api.USAGE_URL = f"http://127.0.0.1:{server.server_port}/redirect"
+try:
+    usage_api.fetch_usage()
+    assert False, "401인데 오류가 안 남"
+except usage_api.TokenExpiredError:
+    pass
+# 처음 물은 주소에는 토큰을 보내고, 넘겨진 주소에는 보내지 않는다
+assert got_tokens == ["Bearer fake-token", "Bearer fake-token", None], got_tokens
+server.shutdown()
+server.server_close()
+usage_api.USAGE_URL = real_url
+assert usage_api._retry_after({}) == 0 and usage_api._retry_after({"Retry-After": "Wed, 21 Oct"}) == 0
+
 # 요청 제한(429) 대기: 서버 대신 가짜 함수를 끼워 넣어 확인한다 (실제 서버는 부르지 않음)
 
 
-def _limited():
-    raise usage_api.RateLimitedError()
+def _limited(retry_after=0):
+    raise usage_api.RateLimitedError(retry_after)
 
 
 # 테스트가 이 PC의 실제 Claude Code 캐시(~/.claude.json)에 휘둘리지 않게 캐시는 "없음"으로 둔다
 usage_api.read_cached_usage = lambda: None
+# 에러 기록도 실제 파일 대신 임시 파일에 쓰게 한다 (테스트 실패가 진짜 기록에 섞이지 않게)
+from data import error_log
+
+error_log.LOG_PATH = os.path.join(tempfile.mkdtemp(), "errors.log")
 usage_api.fetch_usage = _limited
 vm = OverlayViewModel()
 vm._refresh()
@@ -102,6 +175,25 @@ vm._backoff_min, vm._retry_at = 16, None
 vm._refresh()
 assert vm._backoff_min == 30              # 최대 30분
 vm._retry_at = None
+
+# 서버가 대기 시간을 알려주면 그만큼 기다린다. 0이면 원래대로 1분, 이상하게 크면 1시간에서 자른다
+for told, expected in ((471, 471), (0, 60), (10 ** 20, 3600)):
+    usage_api.fetch_usage = lambda told=told: _limited(told)
+    vm2 = OverlayViewModel()
+    vm2._refresh()
+    waiting = (vm2._retry_at - datetime.now(timezone.utc)).total_seconds()
+    assert expected - 5 < waiting <= expected, (told, waiting)
+
+# 막힌 뒤 1시간 동안은 5분 간격으로 묻고, 1시간이 지나면 다시 2분 간격으로 돌아온다
+real_now = datetime.now(timezone.utc)
+vm2 = OverlayViewModel()
+vm2._usage = usage_api.Usage(usage_api.Limit(1.0, None), usage_api.Limit(1.0, None))
+vm2._fetched_at, vm2._limited_at = real_now - timedelta(minutes=4), real_now
+assert not vm2._needs_fetch() and vm2.status() == ""   # 4분 된 값: 아직 안 묻고, 안내도 깜빡이지 않는다
+vm2._fetched_at = real_now - timedelta(minutes=6)
+assert vm2._needs_fetch() and "전 기준" in vm2.status()
+vm2._fetched_at, vm2._limited_at = real_now - timedelta(minutes=3), real_now - timedelta(minutes=61)
+assert vm2._needs_fetch()
 
 
 def _fail():
@@ -126,9 +218,33 @@ assert vm.status() == "조회 실패: OSError"   # 오류 뒤 2분 동안은 자
 vm._refresh(force=True)                      # 직접 누르면 바로 묻는다
 assert vm.status() == "조회 실패: HTTP 503"
 
-# 조회 중에 새로고침을 또 누르면 두 번째 요청은 보내지 않는다
-import threading
+# 에러 기록: 같은 에러가 이어지면 한 번만, 풀리면 '정상으로 돌아옴'을 적고, 토큰은 절대 적지 않는다
 
+
+def _bad_token():
+    # 토큰에 줄바꿈이 섞이면 파이썬이 내는 예외. 글 속에 토큰이 통째로 들어 있다
+    raise ValueError("Invalid header value b'Bearer fake-token\\n'")
+
+
+error_log.LOG_PATH = os.path.join(tempfile.mkdtemp(), "errors.log")
+vm2 = OverlayViewModel()
+for answer in (_http503, _http503, _bad_token, lambda: _limited(471), lambda: None, lambda: None):
+    usage_api.fetch_usage = answer
+    vm2._fetch()
+with open(error_log.LOG_PATH, encoding="utf-8") as f:
+    log_lines = [line[20:] for line in f.read().splitlines()]   # 앞의 날짜·시각 20글자는 뺀다
+assert log_lines == ["조회 실패: HTTP 503", "조회 실패: ValueError",
+                     "요청 제한(429): 8분 뒤 다시 시도 (서버가 알려준 대기 471초)", "정상으로 돌아옴"], log_lines
+
+# 기록 파일이 너무 커지면 옛 파일로 옮기고 새로 시작한다
+real_max, error_log.MAX_BYTES = error_log.MAX_BYTES, 0
+error_log.write("새 기록")
+with open(error_log.LOG_PATH, encoding="utf-8") as f:
+    assert f.read().endswith("새 기록\n")
+assert os.path.exists(error_log.LOG_PATH[:-len(".log")] + ".old.log")
+error_log.MAX_BYTES = real_max
+
+# 조회 중에 새로고침을 또 누르면 두 번째 요청은 보내지 않는다
 gate, calls = threading.Event(), []
 
 

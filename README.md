@@ -68,7 +68,7 @@
 | `A` 버튼 | 글자색 흰색 ↔ 검은색 |
 | 핀 버튼 | 항상 위 켜기/끄기 |
 | 새로고침 버튼 (둥근 화살표) | 지금 새로고침 |
-| X 버튼 | 종료 |
+| X 버튼, Alt+F4 | 종료 |
 | 우클릭 | 지금 새로고침 / 종료 |
 
 <details>
@@ -88,11 +88,12 @@
 - 그 값이 **2분보다 오래됐을 때만** Anthropic 서버에 직접 조회합니다. 그래서 서버 요청은 **최대 2분에 1번**입니다.
 - 새로고침 버튼이나 우클릭 → **지금 새로고침**을 누르면 2분을 기다리지 않고 바로 서버에 조회합니다. 연타로 막히지 않도록 **1분에 1번**까지만 동작합니다.
 - 토큰 만료나 인터넷 끊김 같은 오류가 나면 2분 뒤에 자동으로 다시 시도합니다.
-- 서버가 막으면(HTTP 429) **1분 → 2분 → 4분 → 8분 → 16분 → 최대 30분** 기다렸다가 다시 시도합니다. 그동안에도 마지막 숫자는 계속 보여 주고, 창 아래에 "0h 12m 전 기준 · 요청 제한"을 표시합니다.
+- 서버가 막으면(HTTP 429) **1분 → 2분 → 4분 → 8분 → 16분 → 최대 30분** 기다렸다가 다시 시도합니다. 서버가 더 긴 대기 시간을 알려 주면 그만큼(최대 1시간) 기다립니다. 그동안에도 마지막 숫자는 계속 보여 주고, 창 아래에 "0h 12m 전 기준 · 요청 제한"을 표시합니다.
+- 한 번 막히면 그 뒤 **1시간 동안은 조회 간격을 5분**으로 늘려 다시 막히는 것을 줄입니다. 1시간이 지나면 2분으로 돌아옵니다.
 - 초기화 시각이 지난 한도는 0%로 표시합니다.
 - 마지막으로 받은 값이 **하루 넘게** 지났으면 숫자 대신 `?`로 표시합니다. 새 값을 받으면 숫자로 돌아옵니다.
 - 프로그램은 하나만 켜집니다. 이미 켜져 있을 때 다시 실행하면 새로 켠 쪽이 바로 끝납니다.
-- 로그인 토큰은 매번 Claude Code의 저장 파일(`~/.claude/.credentials.json`)에서 새로 읽습니다. 토큰을 **직접 갱신하지 않으므로** Claude Code의 로그인 상태에 영향을 주지 않습니다. 토큰은 Anthropic 서버에만 보냅니다.
+- 로그인 토큰은 매번 Claude Code의 저장 파일(`~/.claude/.credentials.json`)에서 새로 읽습니다. 토큰을 **직접 갱신하지 않으므로** Claude Code의 로그인 상태에 영향을 주지 않습니다. 토큰은 Anthropic 서버에만 보내고, 이미 만료된 토큰은 보내지 않습니다.
 - 사용량 조회는 메시지를 보내는 것이 아니라서 **사용량 한도(토큰)를 쓰지 않습니다.**
 
 > **주의:** Anthropic이 공개하지 않은 내부 주소(`/api/oauth/usage`)와 Claude Code의 캐시 형식에 기대고 있습니다. 언제든 바뀌거나 막힐 수 있습니다.
@@ -108,6 +109,8 @@
 | `alpha` | 0.85 | 배경 불투명도 (0~1) |
 | `text_color` | `white` | 글자색 (`white` / `black`) |
 | `scale` | 1.0 | 화면 배율 (0.6~3.0) |
+
+에러 기록은 같은 폴더의 `errors.log`에 남습니다. 약 200KB가 넘으면 `errors.old.log`로 옮기고 새로 시작합니다.
 
 ## FAQ
 
@@ -130,6 +133,12 @@ Anthropic 서버의 일시적인 오류입니다. 자동으로 다시 시도합�
 </details>
 
 <details>
+<summary>에러가 언제, 왜 났는지 보고 싶어요</summary>
+
+`%AppData%\ClaudeUsageOverlay\errors.log`를 메모장으로 여세요. 에러가 난 시각과 이유, 정상으로 돌아온 시각이 한 줄씩 적혀 있습니다. 같은 에러가 이어지면 처음 한 번만 적습니다. 로그인 토큰은 적지 않습니다.
+</details>
+
+<details>
 <summary>창이 안 보여요</summary>
 
 모니터 구성이 바뀌어 저장된 위치가 화면 밖이면 자동으로 주 모니터 왼쪽 위로 옮깁니다. 그래도 안 보이면 `%AppData%\ClaudeUsageOverlay\settings.json`을 지우고 다시 실행하세요.
@@ -146,7 +155,8 @@ Anthropic 서버의 일시적인 오류입니다. 자동으로 다시 시도합�
 ```bash
 pip install -r src/ClaudeUsageOverlay/requirements.txt pyinstaller
 python src/ClaudeUsageOverlay/main.pyw                      # 바로 실행
-python src/ClaudeUsageOverlay/tests/test_viewmodel.py       # 테스트
+python src/ClaudeUsageOverlay/tests/test_viewmodel.py       # 테스트 (계산, 서버 조회)
+python src/ClaudeUsageOverlay/tests/test_overlay_view.py    # 테스트 (창)
 pyinstaller --onefile --windowed --name ClaudeUsageOverlay --paths src/ClaudeUsageOverlay src/ClaudeUsageOverlay/main.pyw
 ```
 
@@ -158,7 +168,7 @@ Python 3.10 이상이 필요합니다.
 ```
 src/ClaudeUsageOverlay/
 ├─ main.pyw          진입점
-├─ data/             사용량 읽기 (Claude Code 캐시, Anthropic 서버), 설정 저장
+├─ data/             사용량 읽기 (Claude Code 캐시, Anthropic 서버), 설정 저장, 에러 기록
 ├─ ui/               ViewModel, 오버레이 창 (PySide6)
 └─ tests/            자체 테스트
 ```

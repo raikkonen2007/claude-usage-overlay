@@ -357,10 +357,15 @@ class OverlayView(QWidget):
         menu = QMenu(self)
         # 메뉴로 누르면 2분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지)
         refresh = QAction("지금 새로고침", menu, triggered=lambda *_: self._on_refresh())
-        # 창만 닫으면 Tool 창이라 프로그램이 안 끝나고 숨은 채로 계속 조회하므로, 앱 전체를 끝낸다
         quit_ = QAction("종료", menu, triggered=QApplication.quit)
         menu.addActions([refresh, quit_])
         menu.exec(e.globalPos())
+
+    def closeEvent(self, _):
+        """Alt+F4 등으로 창이 닫히면 프로그램도 함께 끝낸다.
+        이 창은 작업 표시줄에 없는 Tool 창이라, 창만 닫으면 프로그램이 숨은 채로 계속 서버에 묻는다.
+        그러면 요청 제한에 걸리기 쉽고, 하나만 켜지게 막아 둔 탓에 새로 켤 수도 없다."""
+        QApplication.quit()
 
     # ---------- 주기 작업 ----------
     def _start_timers(self):
