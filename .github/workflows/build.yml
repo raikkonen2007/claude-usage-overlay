@@ -5,18 +5,26 @@ on:
     branches: [main]
   pull_request:
 
+# 테스트와 빌드만 하므로 저장소를 읽을 권한만 준다
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      # @v7 같은 이름표는 나중에 다른 코드로 바뀔 수 있어서, 바뀌지 않는 커밋 주소로 고정한다
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # 저장소 권한을 뒤 단계의 프로그램이 읽을 수 있는 곳에 남기지 않는다
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
+      # requirements.txt에 적힌 버전과 해시가 맞는 패키지만 설치한다
       - name: Install
-        run: pip install -r src/ClaudeUsageOverlay/requirements.txt pyinstaller
+        run: pip install --require-hashes -r src/ClaudeUsageOverlay/requirements.txt
 
       - name: Test
         run: python src/ClaudeUsageOverlay/tests/test_viewmodel.py
@@ -24,7 +32,7 @@ jobs:
       - name: Test window
         run: python src/ClaudeUsageOverlay/tests/test_overlay_view.py
 
-      - name: Build
+      - name: Build exe
         run: >
           pyinstaller --noconfirm --onefile --windowed --name ClaudeUsageOverlay
           --paths src/ClaudeUsageOverlay --distpath out --workpath out/build --specpath out

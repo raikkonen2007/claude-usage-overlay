@@ -48,6 +48,8 @@
 
 **필요한 것:** Windows 10/11 64비트, **[Claude Code](https://claude.com/claude-code)에 로그인한 상태** (Claude Code가 저장한 사용량과 로그인 토큰을 씁니다)
 
+> **설치 전에 확인하세요 (약관):** 이 프로그램은 Claude Code의 로그인 토큰으로 본인의 사용량을 조회하는 비공식 도구입니다. Anthropic의 [공식 문서](https://code.claude.com/docs/en/legal-and-compliance)는 구독 로그인이 Claude Code와 Anthropic 자체 앱의 일반적인 사용을 위한 것이라고 설명하며, 이런 조회 도구가 허용되는지는 따로 밝히지 않습니다. Anthropic이 예고 없이 제한할 수 있으니, 이 점을 이해하고 사용 여부를 직접 판단하세요.
+
 ### 제거
 
 포터블 프로그램이므로 폴더를 지우면 됩니다.
@@ -153,7 +155,7 @@ Anthropic 서버의 일시적인 오류입니다. 자동으로 다시 시도합�
 ## 빌드 및 배포
 
 ```bash
-pip install -r src/ClaudeUsageOverlay/requirements.txt pyinstaller
+pip install -r src/ClaudeUsageOverlay/requirements.txt      # 버전이 고정된 패키지 설치
 python src/ClaudeUsageOverlay/main.pyw                      # 바로 실행
 python src/ClaudeUsageOverlay/tests/test_viewmodel.py       # 테스트 (계산, 서버 조회)
 python src/ClaudeUsageOverlay/tests/test_overlay_view.py    # 테스트 (창)
