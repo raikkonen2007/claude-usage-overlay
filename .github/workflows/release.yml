@@ -42,7 +42,9 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          # exe에 이 Python과 OpenSSL(암호화 통신 부품)이 함께 들어간다. Windows용 파일은 새 버전이 나오고 약 2년만
+          # 나오므로, 그 뒤에도 그대로 두면 보안 수정이 빠진 옛 버전으로 계속 빌드된다. 3.14는 2027년 10월쯤 올린다
+          python-version: '3.14'
 
       # requirements.txt에 적힌 버전과 해시가 맞는 패키지만 설치한다
       - name: Install
@@ -74,17 +76,25 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # 2) Release에 올리기. 저장소를 고칠 수 있는 곳이라, 외부 코드 없이 GitHub이 만든 도구(gh)만 쓴다.
+  # 2) Release에 올리기. 저장소를 고칠 수 있는 곳이라, GitHub이 직접 만든 도구만 쓴다.
   #    같은 버전이 이미 있으면 덮어쓰지 않고 실패한다 (이미 나간 파일이 몰래 바뀌는 것 방지)
   publish:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write       # 아래 출처 증명에 서명할 때 필요
+      attestations: write   # 출처 증명을 저장소에 올릴 때 필요
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-zip
+
+      # "이 zip은 이 저장소의 이 커밋에서 빌드됐다"는 증명을 남긴다. 받은 사람이 바꿔치기된 파일인지 확인할 수 있다
+      - name: Attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ClaudeUsageOverlay-win-x64.zip
 
       - name: Publish
         env:

@@ -46,6 +46,8 @@
 
 > **참고:** 서명되지 않은 실행파일이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르세요.
 
+> **진짜 파일인지 확인하기 (선택):** v0.1.13부터는 이 저장소에서 빌드한 파일이라는 증명이 함께 올라갑니다. [GitHub CLI](https://cli.github.com/)에서 `gh attestation verify ClaudeUsageOverlay-win-x64.zip --repo raikkonen2007/claude-usage-overlay`를 실행해 확인할 수 있습니다.
+
 **필요한 것:** Windows 10/11 64비트, **[Claude Code](https://claude.com/claude-code)에 로그인한 상태** (Claude Code가 저장한 사용량과 로그인 토큰을 씁니다)
 
 > **설치 전에 확인하세요 (약관):** 이 프로그램은 Claude Code의 로그인 토큰으로 본인의 사용량을 조회하는 비공식 도구입니다. Anthropic의 [공식 문서](https://code.claude.com/docs/en/legal-and-compliance)는 구독 로그인이 Claude Code와 Anthropic 자체 앱의 일반적인 사용을 위한 것이라고 설명하며, 이런 조회 도구가 허용되는지는 따로 밝히지 않습니다. Anthropic이 예고 없이 제한할 수 있으니, 이 점을 이해하고 사용 여부를 직접 판단하세요.

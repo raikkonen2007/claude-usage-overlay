@@ -20,7 +20,9 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          # exe에 이 Python과 OpenSSL(암호화 통신 부품)이 함께 들어간다. Windows용 파일은 새 버전이 나오고 약 2년만
+          # 나오므로, 그 뒤에도 그대로 두면 보안 수정이 빠진 옛 버전으로 계속 빌드된다. 3.14는 2027년 10월쯤 올린다
+          python-version: '3.14'
 
       # requirements.txt에 적힌 버전과 해시가 맞는 패키지만 설치한다
       - name: Install
