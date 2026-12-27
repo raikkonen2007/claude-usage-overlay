@@ -168,7 +168,9 @@ class OverlayView(QWidget):
         # 아이콘 버튼들: 컬러 이모지 대신 Windows 기본 아이콘 글꼴(Segoe MDL2 Assets)의 기호를 써서
         # 단색으로 보이고 글자색(흰/검)을 그대로 따라가게 한다
         self.pin_btn = self._icon_button("\uE718", "항상 위", self._on_topmost)   # 핀
-        # 눌린 상태 = 켜짐. 켜지면 색을 뒤집어(흰 바탕에 어두운 핀), 마우스를 올렸을 때의 회색과 헷갈리지 않게 한다
+        # 눌린 상태 = 켜짐 (반투명 회색 배경). 꺼졌을 때 마우스를 올려 생기는 회색과 헷갈리지 않게,
+        # 이 버튼만 이름을 따로 줘서 올렸을 때의 배경을 없앤다
+        self.pin_btn.setObjectName("pin")
         self.pin_btn.setCheckable(True)
         self.pin_btn.setChecked(self.vm.settings["topmost"])
         refresh_btn = self._icon_button("\uE72C", "지금 새로고침", self._on_refresh)  # 둥근 화살표
@@ -216,7 +218,6 @@ class OverlayView(QWidget):
     def _apply_style(self):
         """현재 글자색과 배율로 모든 위젯의 크기·간격·색을 다시 정한다."""
         s, t = self._s, self._theme()
-        bg = "rgb({}, {}, {})".format(*t["bg"])   # 켜진 버튼의 아이콘 색 (배경과 글자색을 서로 뒤집는다)
 
         # 크기와 간격
         self.root.setContentsMargins(s(11), s(8), s(11), s(9))  # 바깥 여백 (왼, 위, 오른, 아래)
@@ -239,9 +240,10 @@ class OverlayView(QWidget):
             QLabel#status {{ color: #ff5252; font-size: {s(11)}px; }}
             QPushButton {{ color: {t['text']}; background: transparent; border: none;
                           border-radius: {s(3)}px; font: bold {s(12)}px 'Segoe UI'; }}
-            QPushButton#icon {{ font: {s(10)}px 'Segoe MDL2 Assets'; }}
+            QPushButton#icon, QPushButton#pin {{ font: {s(10)}px 'Segoe MDL2 Assets'; }}
             QPushButton:hover {{ background: rgba(128,128,128,70); }}
-            QPushButton#icon:checked {{ background: {t['text']}; color: {bg}; }}
+            QPushButton#pin:hover {{ background: transparent; }}
+            QPushButton#pin:checked {{ background: rgba(128,128,128,110); }}
             QSlider::groove:horizontal {{ height: {s(3)}px; background: {t['groove']};
                                          border-radius: {s(1)}px; }}
             QSlider::sub-page:horizontal, QSlider::add-page:horizontal {{ background: transparent; }}
