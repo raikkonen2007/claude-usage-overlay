@@ -12,7 +12,8 @@ View: PySide6(Qt)로 그리는 오버레이 창.
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QLayout,
-                               QMenu, QPushButton, QSlider, QVBoxLayout, QWidget)
+                               QMenu, QPushButton, QSlider, QStyle, QStyleOptionButton, QStylePainter,
+                               QVBoxLayout, QWidget)
 
 from ui import win_topmost
 
@@ -94,6 +95,24 @@ class Ring(Bar):
             p.drawArc(box, 90 * 16, -span)            # 90도 = 12시 방향, 음수 = 시계 방향
 
 
+class PinButton(QPushButton):
+    """핀 버튼. 켜지면 아이콘을 45도 기울여, 핀 끝이 아래쪽에 꽂힌 것처럼 보이게 한다."""
+
+    def paintEvent(self, _):
+        """배경은 그대로 그리고, 그 위의 아이콘만 버튼 한가운데를 중심으로 돌려 그린다."""
+        p = QStylePainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        p.drawControl(QStyle.CE_PushButtonBevel, opt)
+        if self.isChecked():
+            c = QRectF(self.rect()).center()
+            p.translate(c)
+            p.rotate(-45)      # 음수 = 시계 반대 방향: 왼쪽을 향하던 핀 끝이 왼쪽 아래로 내려온다
+            p.translate(-c)
+        p.drawControl(QStyle.CE_PushButtonLabel, opt)
+
+
 class OverlayView(QWidget):
     """오버레이 창 하나."""
 
@@ -169,8 +188,8 @@ class OverlayView(QWidget):
 
         # 아이콘 버튼들: 컬러 이모지 대신 Windows 기본 아이콘 글꼴(Segoe MDL2 Assets)의 기호를 써서
         # 단색으로 보이고 글자색(흰/검)을 그대로 따라가게 한다
-        self.pin_btn = self._icon_button("\uE718", "항상 위", self._on_topmost)   # 핀
-        # 눌린 상태 = 켜짐 (반투명 배경과 얇은 테두리). 꺼졌을 때 마우스를 올려 생기는 배경과 헷갈리지 않게,
+        self.pin_btn = self._icon_button("\uE718", "항상 위", self._on_topmost, PinButton)   # 핀
+        # 눌린 상태 = 켜짐 (기울어진 핀, 반투명 배경과 얇은 테두리). 꺼졌을 때 마우스를 올려 생기는 배경과 헷갈리지 않게,
         # 이 버튼만 이름을 따로 줘서 올렸을 때의 배경을 없앤다
         self.pin_btn.setObjectName("pin")
         self.pin_btn.setCheckable(True)
@@ -202,9 +221,9 @@ class OverlayView(QWidget):
         self.root.addWidget(self.status)
         self.title.setObjectName("dim")
 
-    def _icon_button(self, glyph, tip, slot):
-        """맨 위 줄 오른쪽에 붙는 작은 아이콘 버튼 하나를 만든다."""
-        b = QPushButton(glyph)
+    def _icon_button(self, glyph, tip, slot, kind=QPushButton):
+        """맨 위 줄 오른쪽에 붙는 작은 아이콘 버튼 하나를 만든다. kind = 버튼 종류(클래스)."""
+        b = kind(glyph)
         b.setObjectName("icon")
         b.setToolTip(tip)
         b.setCursor(Qt.PointingHandCursor)
