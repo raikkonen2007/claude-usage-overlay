@@ -1,8 +1,9 @@
 """
-Windows에게 직접 '항상 위' 상태를 묻고, 풀려 있으면 되돌리는 파일.
+Windows에게 직접 '항상 위' 상태를 묻고, 켜고 끄는 파일. Qt 기능을 쓰지 않는 이유는 두 가지다.
 
-Qt는 우리가 '항상 위'를 켰다는 것만 기억한다. Windows나 다른 프로그램이 나중에 풀어 버리면 Qt는 모르기 때문에,
-핀 버튼은 켜져 있는데 창은 다른 창에 가려지는 일이 생긴다. 그래서 실제 상태를 Windows에 직접 확인한다.
+- Qt로 바꾸면 창을 숨겼다가 다시 띄워서, 핀 버튼을 누를 때마다 창이 깜빡인다.
+- Qt는 우리가 켰다는 것만 기억한다. Windows나 다른 프로그램이 나중에 풀어 버리면 모르기 때문에,
+  핀 버튼은 켜져 있는데 창은 다른 창에 가려지는 일이 생긴다.
 """
 import ctypes
 from ctypes import wintypes
@@ -25,11 +26,12 @@ def is_topmost(hwnd: int) -> bool:
     return bool(_user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
 
 
-def restore_topmost(hwnd: int) -> None:
-    """'항상 위'가 풀려 있으면 다시 켠다. 이미 켜져 있으면 아무것도 하지 않는다."""
-    if is_topmost(hwnd):
+def set_topmost(hwnd: int, on: bool) -> None:
+    """'항상 위'를 켜거나 끈다. 이미 원하는 상태면 아무것도 하지 않는다."""
+    if is_topmost(hwnd) == on:
         return
-    # 바로 켜라고 하면 Windows가 성공이라고 답하고도 무시할 때가 있다.
+    # 끌 때: 보통 창 묶음으로 옮기면 끝.
+    # 켤 때: 바로 켜라고 하면 Windows가 성공이라고 답하고도 무시할 때가 있다.
     # 보통 창 맨 앞으로 한 번 옮긴 뒤 켜면 항상 적용됐다.
-    for place in (HWND_NOTOPMOST, HWND_TOPMOST):
+    for place in ((HWND_NOTOPMOST, HWND_TOPMOST) if on else (HWND_NOTOPMOST,)):
         _user32.SetWindowPos(hwnd, place, 0, 0, 0, 0, KEEP_AS_IS)

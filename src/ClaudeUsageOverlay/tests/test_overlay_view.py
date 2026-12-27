@@ -1,6 +1,6 @@
 """
 오버레이 창(View) 자체 테스트: Alt+F4처럼 창만 닫아도 프로그램까지 끝나는지,
-'항상 위'가 바깥에서 풀렸을 때 되돌리는지 확인한다.
+핀 버튼을 눌러도 창이 깜빡이지 않는지, '항상 위'가 실제로 켜지고 꺼지는지 확인한다.
 예전에 닫은 창 5개가 숨은 채로 계속 서버에 물어서, 1시간 동안 요청 제한에 걸린 적이 있다.
 실행: python src/ClaudeUsageOverlay/tests/test_overlay_view.py  → "OK"가 나오면 통과.
 """
@@ -28,8 +28,11 @@ app = QApplication([])
 view = OverlayView(OverlayViewModel())
 view.show()
 
-# 핀 버튼은 창을 숨겼다가 다시 띄우는데, 이때는 프로그램이 끝나면 안 된다
+# 핀 버튼을 눌렀을 때 창을 숨기면 화면에서 깜빡이고, 프로그램이 끝날 수도 있다. 숨긴 횟수가 0이어야 한다
+hidden = []
+view.hideEvent = lambda e: hidden.append(True)
 view._on_topmost()
+assert not hidden and view.isVisible(), "핀 버튼을 눌렀더니 창이 숨었다 다시 뜸 (깜빡임)"
 alive = []
 
 
@@ -44,7 +47,7 @@ QTimer.singleShot(3000, lambda: app.exit(1))   # 3초가 지나도 안 끝나면
 assert app.exec() == 0, "창을 닫았는데 프로그램이 숨은 채로 남음"
 assert alive, "핀 버튼을 눌렀더니 프로그램이 끝남"
 
-# '항상 위' 복구: 화면에 안 보이는 진짜 Windows 창을 하나 만들어, 풀린 상태에서 다시 켜지는지 본다
+# '항상 위': 화면에 안 보이는 진짜 Windows 창을 하나 만들어, 실제로 켜지고 꺼지는지 본다
 import ctypes
 from ctypes import wintypes
 
@@ -54,7 +57,8 @@ user32 = ctypes.WinDLL("user32")
 user32.CreateWindowExW.restype = wintypes.HWND
 hwnd = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 10, 10, None, None, None, None)
 assert hwnd and not win_topmost.is_topmost(hwnd)      # 처음엔 '항상 위'가 아니다
-win_topmost.restore_topmost(hwnd)
-assert win_topmost.is_topmost(hwnd), "풀린 '항상 위'를 되돌리지 못함"
+for on in (True, False, True):
+    win_topmost.set_topmost(hwnd, on)
+    assert win_topmost.is_topmost(hwnd) == on, f"'항상 위'가 {on}으로 바뀌지 않음"
 user32.DestroyWindow(wintypes.HWND(hwnd))
 print("OK")

@@ -314,17 +314,15 @@ class OverlayView(QWidget):
 
     # ---------- 항상 위 ----------
     def _on_topmost(self):
-        """📌 버튼: 항상 위 켜기/끄기. Qt는 창 속성을 바꾸면 창을 다시 보여줘야 적용된다."""
-        on = self.vm.toggle_topmost()
-        self.setWindowFlag(Qt.WindowStaysOnTopHint, on)
-        self.pin_btn.setChecked(on)
-        self.show()
+        """📌 버튼: 항상 위 켜기/끄기."""
+        self.pin_btn.setChecked(self.vm.toggle_topmost())
+        self._apply_topmost()
 
-    def _keep_topmost(self):
-        """핀이 켜져 있는데 Windows나 다른 프로그램이 '항상 위'를 풀었으면 되돌린다.
-        테스트처럼 진짜 Windows 창이 아닐 때는 하지 않는다."""
-        if self.vm.settings["topmost"] and QGuiApplication.platformName() == "windows":
-            win_topmost.restore_topmost(int(self.winId()))
+    def _apply_topmost(self):
+        """창의 실제 '항상 위' 상태를 핀 버튼(설정)과 같게 맞춘다. 버튼을 누를 때와 1초마다 부르므로,
+        Windows나 다른 프로그램이 '항상 위'를 풀어도 곧 되돌아온다. 테스트처럼 진짜 Windows 창이 아니면 건너뛴다."""
+        if QGuiApplication.platformName() == "windows":
+            win_topmost.set_topmost(int(self.winId()), self.vm.settings["topmost"])
 
     # ---------- 새로고침 ----------
     def _on_refresh(self):
@@ -388,7 +386,7 @@ class OverlayView(QWidget):
         self._poll_timer = QTimer(self, interval=REFRESH_MS, timeout=self.vm.refresh_async)
         self._poll_timer.start()
         self._draw_timer = QTimer(self, interval=REDRAW_MS, timeout=self._redraw)
-        self._draw_timer.timeout.connect(self._keep_topmost)
+        self._draw_timer.timeout.connect(self._apply_topmost)
         self._draw_timer.start()
 
     def _redraw(self):
