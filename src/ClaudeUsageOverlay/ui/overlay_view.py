@@ -24,11 +24,13 @@ HANDLE_BLUE = "#3b82f6"
 
 # 글자색에 맞춰 배경색도 바꾼다: 흰 글자엔 어두운 배경, 검은 글자엔 밝은 배경 (읽기 쉽게)
 # groove = 슬라이더 가로 막대 색: 글자색에 투명도 40%(불투명 60%)를 준 것
+# hover, on = 버튼에 마우스를 올렸을 때, 핀이 켜졌을 때의 반투명 배경. 글자색으로 만든다.
+#   회색으로 하면 밝은 배경화면이 비쳐 창도 회색으로 보일 때 묻혀서, 눌러도 변화가 안 보인다.
 THEMES = {
     "white": {"text": "#ffffff", "dim": "#aaaaaa", "bg": (30, 30, 30), "track": "#555555",
-              "groove": "rgba(255,255,255,153)"},
+              "groove": "rgba(255,255,255,153)", "hover": "rgba(255,255,255,40)", "on": "rgba(255,255,255,90)"},
     "black": {"text": "#000000", "dim": "#555555", "bg": (245, 245, 245), "track": "#cccccc",
-              "groove": "rgba(0,0,0,153)"},
+              "groove": "rgba(0,0,0,153)", "hover": "rgba(0,0,0,40)", "on": "rgba(0,0,0,90)"},
 }
 
 
@@ -168,7 +170,7 @@ class OverlayView(QWidget):
         # 아이콘 버튼들: 컬러 이모지 대신 Windows 기본 아이콘 글꼴(Segoe MDL2 Assets)의 기호를 써서
         # 단색으로 보이고 글자색(흰/검)을 그대로 따라가게 한다
         self.pin_btn = self._icon_button("\uE718", "항상 위", self._on_topmost)   # 핀
-        # 눌린 상태 = 켜짐 (반투명 회색 배경). 꺼졌을 때 마우스를 올려 생기는 회색과 헷갈리지 않게,
+        # 눌린 상태 = 켜짐 (반투명 배경과 얇은 테두리). 꺼졌을 때 마우스를 올려 생기는 배경과 헷갈리지 않게,
         # 이 버튼만 이름을 따로 줘서 올렸을 때의 배경을 없앤다
         self.pin_btn.setObjectName("pin")
         self.pin_btn.setCheckable(True)
@@ -241,9 +243,9 @@ class OverlayView(QWidget):
             QPushButton {{ color: {t['text']}; background: transparent; border: none;
                           border-radius: {s(3)}px; font: bold {s(12)}px 'Segoe UI'; }}
             QPushButton#icon, QPushButton#pin {{ font: {s(10)}px 'Segoe MDL2 Assets'; }}
-            QPushButton:hover {{ background: rgba(128,128,128,70); }}
+            QPushButton:hover {{ background: {t['hover']}; }}
             QPushButton#pin:hover {{ background: transparent; }}
-            QPushButton#pin:checked {{ background: rgba(128,128,128,110); }}
+            QPushButton#pin:checked {{ background: {t['on']}; border: 1px solid {t['groove']}; }}
             QSlider::groove:horizontal {{ height: {s(3)}px; background: {t['groove']};
                                          border-radius: {s(1)}px; }}
             QSlider::sub-page:horizontal, QSlider::add-page:horizontal {{ background: transparent; }}
