@@ -1,5 +1,6 @@
 """
-오버레이 창(View) 자체 테스트: Alt+F4처럼 창만 닫아도 프로그램까지 끝나는지 확인한다.
+오버레이 창(View) 자체 테스트: Alt+F4처럼 창만 닫아도 프로그램까지 끝나는지,
+'항상 위'가 바깥에서 풀렸을 때 되돌리는지 확인한다.
 예전에 닫은 창 5개가 숨은 채로 계속 서버에 물어서, 1시간 동안 요청 제한에 걸린 적이 있다.
 실행: python src/ClaudeUsageOverlay/tests/test_overlay_view.py  → "OK"가 나오면 통과.
 """
@@ -42,4 +43,18 @@ QTimer.singleShot(200, _close)
 QTimer.singleShot(3000, lambda: app.exit(1))   # 3초가 지나도 안 끝나면 실패로 끝낸다
 assert app.exec() == 0, "창을 닫았는데 프로그램이 숨은 채로 남음"
 assert alive, "핀 버튼을 눌렀더니 프로그램이 끝남"
+
+# '항상 위' 복구: 화면에 안 보이는 진짜 Windows 창을 하나 만들어, 풀린 상태에서 다시 켜지는지 본다
+import ctypes
+from ctypes import wintypes
+
+from ui import win_topmost
+
+user32 = ctypes.WinDLL("user32")
+user32.CreateWindowExW.restype = wintypes.HWND
+hwnd = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 10, 10, None, None, None, None)
+assert hwnd and not win_topmost.is_topmost(hwnd)      # 처음엔 '항상 위'가 아니다
+win_topmost.restore_topmost(hwnd)
+assert win_topmost.is_topmost(hwnd), "풀린 '항상 위'를 되돌리지 못함"
+user32.DestroyWindow(wintypes.HWND(hwnd))
 print("OK")

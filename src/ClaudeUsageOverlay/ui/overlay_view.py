@@ -14,6 +14,8 @@ from PySide6.QtGui import QAction, QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QLayout,
                                QMenu, QPushButton, QSlider, QVBoxLayout, QWidget)
 
+from ui import win_topmost
+
 REFRESH_MS = 10_000   # 10초마다 캐시를 다시 읽는다. 서버에는 데이터가 2분보다 오래됐을 때만 묻는다 (ViewModel이 판단)
 REDRAW_MS = 1_000     # 남은 시간 표시를 1초마다 다시 그림
 GRIP = 12             # 오른쪽 아래 크기 조절 손잡이 크기(px, 배율 1 기준)
@@ -166,7 +168,8 @@ class OverlayView(QWidget):
         # 아이콘 버튼들: 컬러 이모지 대신 Windows 기본 아이콘 글꼴(Segoe MDL2 Assets)의 기호를 써서
         # 단색으로 보이고 글자색(흰/검)을 그대로 따라가게 한다
         self.pin_btn = self._icon_button("\uE718", "항상 위", self._on_topmost)   # 핀
-        self.pin_btn.setCheckable(True)                                          # 눌린 상태 = 켜짐
+        # 눌린 상태 = 켜짐. 켜지면 색을 뒤집어(흰 바탕에 어두운 핀), 마우스를 올렸을 때의 회색과 헷갈리지 않게 한다
+        self.pin_btn.setCheckable(True)
         self.pin_btn.setChecked(self.vm.settings["topmost"])
         refresh_btn = self._icon_button("\uE72C", "지금 새로고침", self._on_refresh)  # 둥근 화살표
         close_btn = self._icon_button("\uE8BB", "종료", QApplication.quit)            # X
@@ -213,6 +216,7 @@ class OverlayView(QWidget):
     def _apply_style(self):
         """현재 글자색과 배율로 모든 위젯의 크기·간격·색을 다시 정한다."""
         s, t = self._s, self._theme()
+        bg = "rgb({}, {}, {})".format(*t["bg"])   # 켜진 버튼의 아이콘 색 (배경과 글자색을 서로 뒤집는다)
 
         # 크기와 간격
         self.root.setContentsMargins(s(11), s(8), s(11), s(9))  # 바깥 여백 (왼, 위, 오른, 아래)
@@ -237,7 +241,7 @@ class OverlayView(QWidget):
                           border-radius: {s(3)}px; font: bold {s(12)}px 'Segoe UI'; }}
             QPushButton#icon {{ font: {s(10)}px 'Segoe MDL2 Assets'; }}
             QPushButton:hover {{ background: rgba(128,128,128,70); }}
-            QPushButton:checked {{ background: rgba(128,128,128,110); }}
+            QPushButton#icon:checked {{ background: {t['text']}; color: {bg}; }}
             QSlider::groove:horizontal {{ height: {s(3)}px; background: {t['groove']};
                                          border-radius: {s(1)}px; }}
             QSlider::sub-page:horizontal, QSlider::add-page:horizontal {{ background: transparent; }}
@@ -312,6 +316,12 @@ class OverlayView(QWidget):
         self.pin_btn.setChecked(on)
         self.show()
 
+    def _keep_topmost(self):
+        """핀이 켜져 있는데 Windows나 다른 프로그램이 '항상 위'를 풀었으면 되돌린다.
+        테스트처럼 진짜 Windows 창이 아닐 때는 하지 않는다."""
+        if self.vm.settings["topmost"] and QGuiApplication.platformName() == "windows":
+            win_topmost.restore_topmost(int(self.winId()))
+
     # ---------- 새로고침 ----------
     def _on_refresh(self):
         """새로고침 버튼: 2분 간격을 건너뛰고 바로 서버에 묻는다 (1분에 1번까지, ViewModel이 막아 줌)."""
@@ -369,11 +379,12 @@ class OverlayView(QWidget):
 
     # ---------- 주기 작업 ----------
     def _start_timers(self):
-        """10초마다 사용량 갱신(캐시 우선), 1초마다 화면 갱신 타이머를 켠다."""
+        """10초마다 사용량 갱신(캐시 우선), 1초마다 화면 갱신과 '항상 위' 확인 타이머를 켠다."""
         self.vm.refresh_async()
         self._poll_timer = QTimer(self, interval=REFRESH_MS, timeout=self.vm.refresh_async)
         self._poll_timer.start()
         self._draw_timer = QTimer(self, interval=REDRAW_MS, timeout=self._redraw)
+        self._draw_timer.timeout.connect(self._keep_topmost)
         self._draw_timer.start()
 
     def _redraw(self):
