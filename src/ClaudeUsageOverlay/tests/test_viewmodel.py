@@ -1,5 +1,5 @@
 """
-ViewModel의 계산 함수(색 고르기, 남은 시간 글자), Claude Code 캐시 읽기, 서버 조회 간격과 요청 제한 대기를
+ViewModel의 계산 함수(색 고르기, 남은 시간 글자), Claude Code 캐시와 설정 읽기, 서버 조회 간격과 요청 제한 대기를
 확인하는 간단한 자체 테스트.
 실행: python src/ClaudeUsageOverlay/tests/test_viewmodel.py  → "OK"가 나오면 통과.
 """
@@ -64,6 +64,30 @@ assert cached_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
 with open(tmp, "w", encoding="utf-8") as f:
     json.dump({"cachedUsageUtilization": {"fetchedAtMs": 1, "utilization": None}}, f)
 assert usage_api.read_cached_usage() is None                  # 사용량이 비어(null) 있어도 멈추지 않고 None
+
+
+def _cache(percent=5, resets_at="2027-01-01T00:00:00+00:00", fetched_ms=1_767_225_600_000):
+    """값을 하나씩 바꿔 넣은 캐시 파일을 만들고, 읽은 결과를 돌려준다."""
+    limit = {"utilization": percent, "resets_at": resets_at}
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"cachedUsageUtilization": {
+            "fetchedAtMs": fetched_ms, "utilization": {"five_hour": limit, "seven_day": limit}}}, f)
+    return usage_api.read_cached_usage()
+
+
+# 값이 이상한 캐시는 버린다. 그대로 쓰면 화면이 빈칸이 되거나, 옛 숫자에서 멈춘 채 서버에도 묻지 않는다
+assert _cache() is not None and _cache(percent=100) is not None   # 정상 값은 그대로 읽는다
+for bad in ({"percent": float("nan")}, {"percent": 1e9}, {"percent": -1}, {"percent": 10**400},
+            {"resets_at": "2027-01-01T00:00:00"},                 # 시간대가 없는 시각
+            {"fetched_ms": 10**30}, {"fetched_ms": float("nan")},
+            {"fetched_ms": time.time() * 1000 + 3_600_000}):      # 1시간 뒤에 조회했다는 캐시
+    assert _cache(**bad) is None, bad
+# 버린 뒤에는 멈추지 않고 서버에 물어서 채운다
+real_fetch, usage_api.fetch_usage = usage_api.fetch_usage, lambda: usage_api.Usage(
+    usage_api.Limit(7.0, None), usage_api.Limit(8.0, None))
+vm = OverlayViewModel(); vm._refresh()
+assert [row[1] for row in vm.rows()] == [7.0, 8.0]
+usage_api.fetch_usage = real_fetch
 usage_api.CLAUDE_CONFIG_PATH = real_config_path
 
 # 응답 형식이 바뀌면(항목 자체가 없으면) 0%로 보여주지 않고 오류를 낸다
@@ -81,6 +105,13 @@ real_settings_path, settings_store.SETTINGS_PATH = settings_store.SETTINGS_PATH,
 with open(tmp, "w", encoding="utf-8") as f:
     f.write("null")
 assert settings_store.load() == settings_store.DEFAULTS
+# 정상 값은 그대로 읽고(양 끝 값 포함), 이상한 값은 그 항목만 기본값으로 바꾼다
+good = {"x": -1500, "y": 0, "topmost": False, "alpha": 0, "text_color": "black", "scale": 3.0}
+for bad in ({}, {"x": 10**12}, {"y": 1.5}, {"x": None}, {"topmost": "yes"}, {"alpha": 2}, {"alpha": True},
+            {"text_color": "red"}, {"text_color": []}, {"scale": "big"}, {"scale": 1e6}, {"scale": float("nan")}):
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({**good, **bad}, f)
+    assert settings_store.load() == {**good, **{key: settings_store.DEFAULTS[key] for key in bad}}, bad
 settings_store.SETTINGS_PATH = real_settings_path
 
 # 토큰 읽기: 만료 시각이 지났으면 서버에 묻지 않고 바로 알리고, 시각이 안 적혀 있으면 그대로 쓴다

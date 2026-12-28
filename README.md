@@ -41,7 +41,7 @@
 1. 아래 중 하나를 받습니다.
    - **[`ClaudeUsageOverlay-win-x64.zip`](https://github.com/raikkonen2007/claude-usage-overlay/releases/latest/download/ClaudeUsageOverlay-win-x64.zip)** (약 45MB): 최신 빌드입니다. Python 없이 실행됩니다.
    - **[Releases](https://github.com/raikkonen2007/claude-usage-overlay/releases)**: 버전별 배포판입니다.
-2. 원하는 폴더에 압축을 풉니다.
+2. **새 폴더를 만들어** 그 안에 압축을 풉니다. 다운로드 폴더처럼 다른 파일이 섞인 곳에 바로 풀지 마세요. Windows는 exe 옆에 있는 DLL을 먼저 읽기 때문에, 가짜 DLL이 섞여 있으면 함께 실행될 수 있습니다. 옆에 DLL이 있으면 오버레이는 켜지지 않고 안내 창을 띄웁니다.
 3. `ClaudeUsageOverlay.exe`를 실행합니다.
 
 > **참고:** 서명되지 않은 실행파일이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르세요.
@@ -161,10 +161,11 @@ pip install -r src/ClaudeUsageOverlay/requirements.txt      # 버전이 고정�
 python src/ClaudeUsageOverlay/main.pyw                      # 바로 실행
 python src/ClaudeUsageOverlay/tests/test_viewmodel.py       # 테스트 (계산, 서버 조회)
 python src/ClaudeUsageOverlay/tests/test_overlay_view.py    # 테스트 (창)
-pyinstaller --onefile --windowed --name ClaudeUsageOverlay --paths src/ClaudeUsageOverlay src/ClaudeUsageOverlay/main.pyw
+python src/ClaudeUsageOverlay/tests/test_startup_guard.py   # 테스트 (시작 검사)
+pyinstaller --onefile --windowed --name ClaudeUsageOverlay --paths src/ClaudeUsageOverlay --runtime-hook src/ClaudeUsageOverlay/startup_guard.py src/ClaudeUsageOverlay/main.pyw
 ```
 
-Python 3.10 이상이 필요합니다.
+Python 3.10 이상이 필요합니다. exe에는 빌드에 쓴 Python이 함께 들어가므로, 직접 빌드할 때는 배포판과 같은 3.14의 최신 버전을 쓰세요.
 
 <details>
 <summary>폴더 구성</summary>
@@ -172,6 +173,7 @@ Python 3.10 이상이 필요합니다.
 ```
 src/ClaudeUsageOverlay/
 ├─ main.pyw          진입점
+├─ startup_guard.py  시작 검사 (exe 옆에 DLL이 있으면 켜지 않음)
 ├─ data/             사용량 읽기 (Claude Code 캐시, Anthropic 서버), 설정 저장, 에러 기록
 ├─ ui/               ViewModel, 오버레이 창 (PySide6)
 └─ tests/            자체 테스트

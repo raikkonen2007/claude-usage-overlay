@@ -21,6 +21,9 @@ USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CREDENTIALS_PATH = os.path.expanduser("~/.claude/.credentials.json")
 CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
 
+# 한도를 조금 넘겨 100%보다 큰 값이 올 수는 있지만, 이보다 크면 형식이 바뀌었거나 깨진 값으로 본다
+MAX_PERCENT = 1000
+
 
 class TokenExpiredError(Exception):
     """토큰이 없거나 만료됐을 때 쓰는 예외. 괄호 안의 글은 에러 기록 파일에 자세한 이유로 남는다."""
@@ -36,7 +39,8 @@ class RateLimitedError(Exception):
 
 
 class FormatChangedError(ValueError):
-    """응답에 있어야 할 항목이 없을 때 쓰는 예외. 형식이 바뀐 것을 0%로 잘못 보여주지 않기 위한 것이다."""
+    """응답에 있어야 할 항목이 없거나 값이 말이 안 될 때 쓰는 예외.
+    형식이 바뀐 것을 0%로 잘못 보여주거나, 이상한 값 때문에 화면이 멈추지 않게 하기 위한 것이다."""
 
 
 @dataclass
@@ -84,9 +88,13 @@ def _parse_limit(raw: Optional[dict]) -> Limit:
         raise FormatChangedError("utilization 항목이 없음")
     # 소수점이 있는 utilization_precise(예: 24.2)도 오지만, Claude 화면은 올림한 utilization(25)을 보여준다.
     # 반올림해서 쓰면 Claude보다 1% 낮게 보일 수 있어, 같은 값을 그대로 쓴다.
-    percent = raw["utilization"] or 0
-    resets_at = raw.get("resets_at")
-    return Limit(float(percent), datetime.fromisoformat(resets_at) if resets_at else None)
+    percent = float(raw["utilization"] or 0)
+    if not 0 <= percent <= MAX_PERCENT:   # 숫자가 아닌 값(NaN)도 이 비교를 통과하지 못해 여기서 걸린다
+        raise FormatChangedError("utilization 값이 범위를 벗어남")
+    resets_at = datetime.fromisoformat(raw["resets_at"]) if raw.get("resets_at") else None
+    if resets_at and resets_at.tzinfo is None:   # 시간대가 없으면 지금 시각과 비교할 수 없다
+        raise FormatChangedError("resets_at에 시간대가 없음")
+    return Limit(percent, resets_at)
 
 
 def fetch_usage() -> Usage:
@@ -127,11 +135,15 @@ def _parse_usage(data: dict) -> Usage:
 
 def read_cached_usage() -> Optional[Tuple[Usage, datetime]]:
     """Claude Code가 ~/.claude.json에 저장해 둔 사용량과 그 조회 시각을 읽는다.
-    파일이 없거나, 항목이 없거나 비었거나, Claude Code가 쓰는 도중이라 깨져 있으면 None."""
+    파일이 없거나, 항목이 없거나 비었거나, 값이 이상하거나, Claude Code가 쓰는 도중이라 깨져 있으면 None.
+    None이면 ViewModel이 캐시를 건너뛰고 서버에 묻는다."""
     try:
         with open(CLAUDE_CONFIG_PATH, encoding="utf-8") as f:
             cached = json.load(f)["cachedUsageUtilization"]
         fetched_at = datetime.fromtimestamp(cached["fetchedAtMs"] / 1000, timezone.utc)
+        # 조회 시각이 미래면 믿을 수 없다. 그대로 쓰면 그 시각이 될 때까지 최신 값으로 여겨 서버에 묻지 않게 된다
+        if fetched_at > datetime.now(timezone.utc):
+            return None
         return _parse_usage(cached["utilization"]), fetched_at
-    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, OverflowError):  # OverflowError: 너무 큰 숫자
         return None

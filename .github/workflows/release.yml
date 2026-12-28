@@ -56,10 +56,14 @@ jobs:
       - name: Test window
         run: python src/ClaudeUsageOverlay/tests/test_overlay_view.py
 
+      - name: Test startup guard
+        run: python src/ClaudeUsageOverlay/tests/test_startup_guard.py
+
       - name: Build exe
         run: >
           pyinstaller --noconfirm --onefile --windowed --name ClaudeUsageOverlay
-          --paths src/ClaudeUsageOverlay --distpath out --workpath out/build --specpath out
+          --paths src/ClaudeUsageOverlay --runtime-hook src/ClaudeUsageOverlay/startup_guard.py
+          --distpath out --workpath out/build --specpath out
           src/ClaudeUsageOverlay/main.pyw
 
       - name: Package
