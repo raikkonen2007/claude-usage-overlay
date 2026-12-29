@@ -5,7 +5,7 @@
    네트워크를 쓰지 않으므로 요청 제한(429)에 걸리지 않는다. 먼저 이걸 쓴다.
 2) fetch_usage: Anthropic 서버에 직접 묻는다. 캐시가 오래됐을 때만 쓴다.
    Claude Code가 로그인할 때 저장해 둔 토큰(~/.claude/.credentials.json)을 그대로 빌려 쓴다.
-   토큰을 직접 갱신하지는 않는다. 갱신하면 Claude Code 쪽 로그인이 풀릴 수 있기 때문이다.
+   토큰을 직접 갱신하지는 않는다. 갱신하면 Claude Code 쪽 로그인이 풀릴 수 있기 때문이다 (갱신은 claude_code.py가 맡긴다).
 """
 import json
 import os
@@ -25,8 +25,12 @@ CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
 MAX_PERCENT = 1000
 
 
+class NotLoggedInError(Exception):
+    """로그인 정보가 아예 없을 때 쓰는 예외. 갱신할 토큰이 없으므로 사용자가 직접 로그인해야 한다."""
+
+
 class TokenExpiredError(Exception):
-    """토큰이 없거나 만료됐을 때 쓰는 예외. 괄호 안의 글은 에러 기록 파일에 자세한 이유로 남는다."""
+    """토큰이 만료됐을 때 쓰는 예외. 괄호 안의 글은 에러 기록 파일에 자세한 이유로 남는다."""
 
 
 class RateLimitedError(Exception):
@@ -65,7 +69,7 @@ def _read_token() -> str:
             oauth = json.load(f)["claudeAiOauth"]
         token, expires_ms = oauth["accessToken"], oauth.get("expiresAt")
     except (OSError, KeyError, TypeError, ValueError) as e:
-        raise TokenExpiredError("로그인 정보를 찾을 수 없음") from e
+        raise NotLoggedInError("로그인 파일이 없거나 읽을 수 없음") from e
     # 만료 시각은 1970년부터 센 밀리초다. 적혀 있지 않으면 만료 여부는 서버의 판단에 맡긴다
     if expires_ms and expires_ms / 1000 <= time.time():
         raise TokenExpiredError("만료 시각이 지나 서버에 묻지 않음")
@@ -98,7 +102,7 @@ def _parse_limit(raw: Optional[dict]) -> Limit:
 
 
 def fetch_usage() -> Usage:
-    """서버에 사용량을 물어보고 Usage로 돌려준다. 401/403이면 TokenExpiredError를 던진다."""
+    """서버에 사용량을 물어보고 Usage로 돌려준다. 로그인 정보가 없으면 NotLoggedInError, 401/403이면 TokenExpiredError를 던진다."""
     req = urllib.request.Request(
         USAGE_URL,
         headers={

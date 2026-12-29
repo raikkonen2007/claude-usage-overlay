@@ -48,7 +48,13 @@
 
 > **진짜 파일인지 확인하기 (선택):** v0.1.13부터는 이 저장소에서 빌드한 파일이라는 증명이 함께 올라갑니다. [GitHub CLI](https://cli.github.com/)에서 `gh attestation verify ClaudeUsageOverlay-win-x64.zip --repo raikkonen2007/claude-usage-overlay`를 실행해 확인할 수 있습니다.
 
-**필요한 것:** Windows 10/11 64비트, **[Claude Code](https://claude.com/claude-code)에 로그인한 상태** (Claude Code가 저장한 사용량과 로그인 토큰을 씁니다)
+**필요한 것:** Windows 10/11 64비트, **터미널이나 VS Code의 [Claude Code](https://claude.com/claude-code)에 한 번 로그인한 상태** (그때 저장된 로그인 토큰과 사용량을 씁니다)
+
+| 쓰는 프로그램 | 오버레이 |
+|---|---|
+| VS Code나 터미널의 Claude Code | 바로 됩니다. |
+| Claude 데스크톱 앱도 함께 사용 | 됩니다. 토큰이 만료되면 데스크톱 앱에 들어 있는 Claude Code로 자동 갱신합니다. |
+| Claude 데스크톱 앱만 사용 | 데스크톱 앱의 로그인은 오버레이가 읽을 수 없습니다. [터미널용 Claude Code](https://code.claude.com/docs/en/setup)를 설치하고 한 번 로그인해 주세요. VS Code는 없어도 됩니다. |
 
 > **설치 전에 확인하세요 (약관):** 이 프로그램은 Claude Code의 로그인 토큰으로 본인의 사용량을 조회하는 비공식 도구입니다. Anthropic의 [공식 문서](https://code.claude.com/docs/en/legal-and-compliance)는 구독 로그인이 Claude Code와 Anthropic 자체 앱의 일반적인 사용을 위한 것이라고 설명하며, 이런 조회 도구가 허용되는지는 따로 밝히지 않습니다. Anthropic이 예고 없이 제한할 수 있으니, 이 점을 이해하고 사용 여부를 직접 판단하세요.
 
@@ -97,10 +103,12 @@
 - 초기화 시각이 지난 한도는 0%로 표시합니다.
 - 마지막으로 받은 값이 **하루 넘게** 지났으면 숫자 대신 `?`로 표시합니다. 새 값을 받으면 숫자로 돌아옵니다.
 - 프로그램은 하나만 켜집니다. 이미 켜져 있을 때 다시 실행하면 새로 켠 쪽이 바로 끝납니다.
-- 로그인 토큰은 매번 Claude Code의 저장 파일(`~/.claude/.credentials.json`)에서 새로 읽습니다. 토큰을 **직접 갱신하지 않으므로** Claude Code의 로그인 상태에 영향을 주지 않습니다. 토큰은 Anthropic 서버에만 보내고, 이미 만료된 토큰은 보내지 않습니다.
-- 사용량 조회는 메시지를 보내는 것이 아니라서 **사용량 한도(토큰)를 쓰지 않습니다.**
+- 로그인 토큰은 매번 Claude Code의 저장 파일(`~/.claude/.credentials.json`)에서 새로 읽습니다. 토큰은 Anthropic 서버에만 보내고, 이미 만료된 토큰은 보내지 않습니다.
+- 토큰은 약 8시간마다 만료됩니다. 만료되면 이 PC에 있는 Claude Code를 **창 없이 잠깐 켜서** 사용량 보기 명령(`/usage`)을 실행하고, Claude Code가 스스로 토큰을 갱신하게 합니다. 데스크톱 앱, VS Code, 터미널 순서로 찾아 처음 발견한 것을 씁니다. 오버레이가 토큰을 **직접 갱신하지는 않습니다.** Claude Code의 로그인이 풀릴 수 있기 때문입니다.
+- 갱신이 안 되면 안내를 띄우고 10분 뒤에 다시 해 봅니다. 새로고침 버튼을 누르면 바로 다시 해 봅니다.
+- 사용량 조회와 토큰 갱신은 AI에게 메시지를 보내는 것이 아니라서 **사용량 한도를 쓰지 않습니다.**
 
-> **주의:** Anthropic이 공개하지 않은 내부 주소(`/api/oauth/usage`)와 Claude Code의 캐시 형식에 기대고 있습니다. 언제든 바뀌거나 막힐 수 있습니다.
+> **주의:** Anthropic이 공개하지 않은 내부 주소(`/api/oauth/usage`), Claude Code의 캐시 형식과 설치 위치에 기대고 있습니다. 언제든 바뀌거나 막힐 수 있습니다.
 
 ## 설정
 
@@ -119,9 +127,17 @@
 ## FAQ
 
 <details>
-<summary>"토큰 만료: Claude Code를 한 번 실행하세요"라고 나와요</summary>
+<summary>"토큰 만료: 터미널이나 VS Code의 Claude Code를 켜세요"라고 나와요</summary>
 
-Claude Code의 로그인 토큰이 만료되었거나 로그인 정보가 없는 상태입니다. Claude Code를 한 번 실행하면 토큰이 갱신되고, 오버레이도 다음 조회부터 자동으로 다시 동작합니다.
+로그인 토큰이 만료됐는데 자동 갱신도 되지 않은 상태입니다. 인터넷이 연결돼 있는지 보고 새로고침 버튼을 눌러 보세요. 그래도 나오면 터미널이나 VS Code에서 Claude Code를 켜 주세요. 로그인하라고 나오면 다시 로그인합니다. 자동 갱신이 안 된 이유는 `errors.log`에 적혀 있습니다.
+
+데스크톱 앱에서 Claude Code를 쓰고 있어도 이 토큰은 갱신되지 않습니다. 데스크톱 앱은 로그인을 따로 관리하기 때문입니다.
+</details>
+
+<details>
+<summary>"로그인 정보 없음"이라고 나와요</summary>
+
+이 PC에 Claude Code의 로그인 파일(`~/.claude/.credentials.json`)이 없습니다. 데스크톱 앱만 쓰는 경우에 그럴 수 있습니다. [터미널용 Claude Code](https://code.claude.com/docs/en/setup)를 설치하고 터미널에서 `claude`를 실행해 한 번 로그인하세요. 그 뒤에는 오버레이가 토큰을 자동으로 갱신합니다.
 </details>
 
 <details>
@@ -174,7 +190,7 @@ Python 3.10 이상이 필요합니다. exe에는 빌드에 쓴 Python이 함께 
 src/ClaudeUsageOverlay/
 ├─ main.pyw          진입점
 ├─ startup_guard.py  시작 검사 (exe 옆에 DLL이 있으면 켜지 않음)
-├─ data/             사용량 읽기 (Claude Code 캐시, Anthropic 서버), 설정 저장, 에러 기록
+├─ data/             사용량 읽기 (Claude Code 캐시, Anthropic 서버), 토큰 갱신 맡기기, 설정 저장, 에러 기록
 ├─ ui/               ViewModel, 오버레이 창 (PySide6)
 └─ tests/            자체 테스트
 ```

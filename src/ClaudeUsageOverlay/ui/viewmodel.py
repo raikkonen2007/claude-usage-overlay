@@ -11,6 +11,7 @@ import threading
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
+from data import claude_code
 from data import error_log
 from data import settings_store
 from data import usage_api
@@ -31,6 +32,10 @@ MAX_SERVER_WAIT_SEC = 3600
 
 # 사용자가 "지금 새로고침"을 눌러 2분 간격을 건너뛰는 것은 1분에 1번까지만 허용한다 (연타로 막히지 않게).
 MANUAL_GAP = timedelta(minutes=1)
+# 토큰이 만료됐을 때 Claude Code를 켜서 갱신해 보는 간격. 갱신이 안 되는 상태일 때(인터넷 끊김, 로그인 풀림 등)
+# 조회할 때마다 켜지 않게 한다. 새로고침을 직접 누르면 기다리지 않고 바로 해 본다.
+RENEW_GAP = timedelta(minutes=10)
+
 # 새로고침을 눌렀는데 조회하지 않았을 때, 그 이유를 상태 줄에 보여주는 시간
 NOTICE_FOR = timedelta(seconds=4)
 
@@ -82,6 +87,8 @@ class OverlayViewModel:
         self._limited_at = None # 요청 제한(429)에 마지막으로 걸린 시각 (그 뒤 1시간은 천천히 묻는다)
         self._logged = None     # 기록 파일에 마지막으로 적은 에러 (같은 줄이 계속 쌓이는 것 방지)
         self._fail_until = None # 그 밖의 오류(토큰 만료, 인터넷 끊김 등) 뒤 자동 조회를 쉬는 시각
+        self._renewed_at = None # 토큰 갱신을 마지막으로 해 본 시각
+        self._renew_error = ""  # 그때 갱신되지 않은 이유 (기록 파일에 남긴다)
         self._notice = None     # 새로고침을 눌렀지만 조회하지 않은 이유: (글자, 사라질 시각)
         self._busy = False      # 조회가 진행 중인지 (같은 요청이 동시에 여러 번 나가는 것 방지)
         self._last_forced = None  # "지금 새로고침"으로 서버에 마지막으로 물은 시각
@@ -103,7 +110,7 @@ class OverlayViewModel:
         try:
             self._load_cache()
             if self._needs_fetch(force):
-                self._fetch()
+                self._fetch(force)
         finally:
             with self._lock:
                 self._busy = False
@@ -146,14 +153,37 @@ class OverlayViewModel:
                 return False
             return self._fetched_at is None or now - self._fetched_at >= self._fetch_gap(now)
 
-    def _fetch(self) -> None:
+    def _ask_usage(self, force: bool) -> usage_api.Usage:
+        """서버에 사용량을 묻는다. 토큰이 만료됐으면 Claude Code에게 갱신을 맡기고 이어서 사용량을 얻는다."""
+        try:
+            return usage_api.fetch_usage()
+        except usage_api.TokenExpiredError as e:
+            expired = e
+        now = datetime.now(timezone.utc)
+        if force or self._renewed_at is None or now - self._renewed_at >= RENEW_GAP:
+            self._renewed_at = now
+            self._renew_error = claude_code.renew_login()
+            if not self._renew_error:
+                # 갱신하면서 Claude Code가 사용량도 새로 저장했으면 그 값을 쓴다. 바로 또 물으면 요청 제한에 걸리기 쉽다
+                cached = usage_api.read_cached_usage()
+                if cached and cached[1] >= now:
+                    return cached[0]
+                try:
+                    return usage_api.fetch_usage()
+                except usage_api.TokenExpiredError:
+                    self._renew_error = "Claude Code를 켰지만 토큰이 그대로임"
+        raise usage_api.TokenExpiredError(f"{expired}; 자동 갱신 안 됨: {self._renew_error}") from expired
+
+    def _fetch(self, force: bool = False) -> None:
         """서버에 직접 조회. 결과나 오류를 잠금 안에서 저장한다 (스레드 간 충돌 방지)."""
         limited = None  # 요청 제한(429)에 걸렸으면 그 예외 (서버가 알려준 대기 시간이 들어 있다)
         detail = ""     # 화면엔 짧게 보여주고, 기록 파일에만 남길 자세한 원인
         try:
-            usage, error = usage_api.fetch_usage(), None
+            usage, error = self._ask_usage(force), None
+        except usage_api.NotLoggedInError as e:
+            usage, error, detail = None, "로그인 정보 없음: 터미널이나 VS Code의 Claude Code에 로그인하세요", str(e)
         except usage_api.TokenExpiredError as e:
-            usage, error, detail = None, "토큰 만료: Claude Code를 한 번 실행하세요", str(e)
+            usage, error, detail = None, "토큰 만료: 터미널이나 VS Code의 Claude Code를 켜세요", str(e)
         except usage_api.RateLimitedError as e:
             usage, error, limited = None, None, e
         except usage_api.FormatChangedError as e:
