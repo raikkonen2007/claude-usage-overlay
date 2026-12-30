@@ -37,6 +37,10 @@ jobs:
       - name: Test startup guard
         run: python src/ClaudeUsageOverlay/tests/test_startup_guard.py
 
+      # Qt에 딸려 오는 3D용 파일(21MB)은 이 앱이 쓰지 않으므로 뺀다. exe가 약 20% 작아지고 조금 더 빨리 켜진다
+      - name: Drop unused OpenGL file
+        run: python -c "import os, PySide6; os.remove(os.path.join(PySide6.__path__[0], 'opengl32sw.dll'))"
+
       - name: Build exe
         run: >
           pyinstaller --noconfirm --onefile --windowed --name ClaudeUsageOverlay

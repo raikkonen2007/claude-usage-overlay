@@ -39,7 +39,7 @@
 ### 설치
 
 1. 아래 중 하나를 받습니다.
-   - **[`ClaudeUsageOverlay-win-x64.zip`](https://github.com/raikkonen2007/claude-usage-overlay/releases/latest/download/ClaudeUsageOverlay-win-x64.zip)** (약 45MB): 최신 빌드입니다. Python 없이 실행됩니다.
+   - **[`ClaudeUsageOverlay-win-x64.zip`](https://github.com/raikkonen2007/claude-usage-overlay/releases/latest/download/ClaudeUsageOverlay-win-x64.zip)** (약 31MB): 최신 빌드입니다. Python 없이 실행됩니다.
    - **[Releases](https://github.com/raikkonen2007/claude-usage-overlay/releases)**: 버전별 배포판입니다.
 2. **새 폴더를 만들어** 그 안에 압축을 풉니다. 다운로드 폴더처럼 다른 파일이 섞인 곳에 바로 풀지 마세요. Windows는 exe 옆에 있는 DLL을 먼저 읽기 때문에, 가짜 DLL이 섞여 있으면 함께 실행될 수 있습니다. 옆에 DLL이 있으면 오버레이는 켜지지 않고 안내 창을 띄웁니다.
 3. `ClaudeUsageOverlay.exe`를 실행합니다.
