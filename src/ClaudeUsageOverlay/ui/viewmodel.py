@@ -16,8 +16,8 @@ from data import error_log
 from data import settings_store
 from data import usage_api
 
-# 막대 색 기준: 50% 미만 초록, 50% 이상 노랑, 80% 이상 주황.
-GREEN, YELLOW, ORANGE = "#4caf50", "#ffc107", "#ff9800"
+# 막대 색 기준: 50% 미만 초록, 50% 이상 노랑, 80% 이상 주황, 95% 이상 빨강(곧 막힌다는 뜻).
+GREEN, YELLOW, ORANGE, RED = "#4caf50", "#ffc107", "#f57c00", "#e53935"
 
 # 사용량이 이 시간보다 오래됐을 때만 서버에 직접 묻는다 (= 서버 요청은 최대 2분에 1번).
 # 그 전에는 Claude Code가 저장해 둔 캐시만 읽어서 요청 제한(429)에 걸리지 않게 한다.
@@ -50,6 +50,8 @@ TOO_OLD = timedelta(days=1)
 def color_for(percent: float) -> str:
     """사용률에 맞는 막대 색을 고른다. 화면 숫자와 색이 어긋나지 않게(49.6 → '50%' → 노랑) 반올림한 값으로 고른다."""
     percent = round(percent)
+    if percent >= 95:
+        return RED
     if percent >= 80:
         return ORANGE
     if percent >= 50:
