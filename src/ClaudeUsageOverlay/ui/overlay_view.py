@@ -60,9 +60,10 @@ class Bar(QWidget):
         self.percent, self.color, self.track = 0.0, "#4caf50", "#555555"
 
     def set_value(self, percent, color, track):
-        """새 값을 받아 다시 그린다."""
-        self.percent, self.color, self.track = percent, color, track
-        self.update()
+        """새 값을 받아 다시 그린다. 1초마다 불리지만 값은 가끔만 바뀌므로, 그대로면 그리지 않는다."""
+        if (percent, color, track) != (self.percent, self.color, self.track):
+            self.percent, self.color, self.track = percent, color, track
+            self.update()
 
     def paintEvent(self, _):
         """회색 바탕 위에 사용률만큼 색 막대를 그린다."""

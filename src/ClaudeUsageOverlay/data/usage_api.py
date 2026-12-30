@@ -24,6 +24,9 @@ CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
 # 한도를 조금 넘겨 100%보다 큰 값이 올 수는 있지만, 이보다 크면 형식이 바뀌었거나 깨진 값으로 본다
 MAX_PERCENT = 1000
 
+# 마지막으로 읽은 캐시: (그때 파일의 표시, 읽은 결과). 파일이 그대로면 큰 파일을 다시 읽지 않으려고 기억한다
+_last_cache = (None, None)
+
 
 class NotLoggedInError(Exception):
     """로그인 정보가 아예 없을 때 쓰는 예외. 갱신할 토큰이 없으므로 사용자가 직접 로그인해야 한다."""
@@ -141,13 +144,20 @@ def read_cached_usage() -> Optional[Tuple[Usage, datetime]]:
     """Claude Code가 ~/.claude.json에 저장해 둔 사용량과 그 조회 시각을 읽는다.
     파일이 없거나, 항목이 없거나 비었거나, 값이 이상하거나, Claude Code가 쓰는 도중이라 깨져 있으면 None.
     None이면 ViewModel이 캐시를 건너뛰고 서버에 묻는다."""
+    global _last_cache
     try:
+        # 10초마다 불리는데 파일은 수백 KB라, 파일 번호·고친 시각·크기가 지난번과 같으면 지난 결과를 그대로 쓴다
+        info = os.stat(CLAUDE_CONFIG_PATH)
+        mark = (info.st_ino, info.st_mtime_ns, info.st_size)
+        if mark == _last_cache[0]:
+            return _last_cache[1]
         with open(CLAUDE_CONFIG_PATH, encoding="utf-8") as f:
             cached = json.load(f)["cachedUsageUtilization"]
         fetched_at = datetime.fromtimestamp(cached["fetchedAtMs"] / 1000, timezone.utc)
         # 조회 시각이 미래면 믿을 수 없다. 그대로 쓰면 그 시각이 될 때까지 최신 값으로 여겨 서버에 묻지 않게 된다
         if fetched_at > datetime.now(timezone.utc):
             return None
-        return _parse_usage(cached["utilization"]), fetched_at
+        _last_cache = mark, (_parse_usage(cached["utilization"]), fetched_at)   # 제대로 읽었을 때만 기억한다
+        return _last_cache[1]
     except (OSError, KeyError, TypeError, ValueError, AttributeError, OverflowError):  # OverflowError: 너무 큰 숫자
         return None

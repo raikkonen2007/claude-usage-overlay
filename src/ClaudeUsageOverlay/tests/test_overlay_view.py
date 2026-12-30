@@ -28,6 +28,15 @@ app = QApplication([])
 view = OverlayView(OverlayViewModel())
 view.show()
 
+# 게이지는 1초마다 값을 받지만, 값·색·바탕색 중 하나라도 바뀌었을 때만 다시 그린다
+gauge, drawn = view.rows[0][1], []
+gauge.update = lambda: drawn.append(True)
+for value, times in (((42, "#4caf50", "#555555"), 1), ((42, "#4caf50", "#555555"), 1), ((43, "#4caf50", "#555555"), 2),
+                     ((43, "#ffc107", "#555555"), 3), ((43, "#ffc107", "#cccccc"), 4)):
+    gauge.set_value(*value)
+    assert len(drawn) == times, f"게이지를 {times}번 그려야 하는데 {len(drawn)}번 그림: {value}"
+del gauge.update
+
 # 핀 버튼을 눌렀을 때 창을 숨기면 화면에서 깜빡이고, 프로그램이 끝날 수도 있다. 숨긴 횟수가 0이어야 한다
 hidden = []
 view.hideEvent = lambda e: hidden.append(True)

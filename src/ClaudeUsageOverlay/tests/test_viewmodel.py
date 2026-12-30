@@ -75,7 +75,19 @@ def _cache(percent=5, resets_at="2027-01-01T00:00:00+00:00", fetched_ms=1_767_22
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"cachedUsageUtilization": {
             "fetchedAtMs": fetched_ms, "utilization": {"five_hour": limit, "seven_day": limit}}}, f)
+    usage_api._last_cache = (None, None)   # 연달아 쓰면 고친 시각과 크기가 같을 수 있어, 늘 새로 읽게 한다
     return usage_api.read_cached_usage()
+
+
+# 파일이 그대로면 다시 읽지 않고 지난 결과를 그대로 주고, 파일이 바뀌면 다시 읽는다
+first = _cache()
+assert first and usage_api.read_cached_usage() is first, "바뀌지 않은 파일을 다시 읽음"
+with open(tmp, "a", encoding="utf-8") as f:
+    f.write("\n")
+again = usage_api.read_cached_usage()
+assert again == first and again is not first, "바뀐 파일을 다시 읽지 않음"
+os.remove(tmp)
+assert usage_api.read_cached_usage() is None                  # 읽은 뒤에 파일이 없어지면 옛 값을 주지 않는다
 
 
 # 값이 이상한 캐시는 버린다. 그대로 쓰면 화면이 빈칸이 되거나, 옛 숫자에서 멈춘 채 서버에도 묻지 않는다
