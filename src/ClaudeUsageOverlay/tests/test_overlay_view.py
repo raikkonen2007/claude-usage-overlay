@@ -60,5 +60,18 @@ assert hwnd and not win_topmost.is_topmost(hwnd)      # 처음엔 '항상 위'�
 for on in (True, False, True):
     win_topmost.set_topmost(hwnd, on)
     assert win_topmost.is_topmost(hwnd) == on, f"'항상 위'가 {on}으로 바뀌지 않음"
+
+# '항상 위' 표시는 켜져 있는데 순서만 보통 창 아래로 내려간 상태: 표시만 보면 놓친다.
+# Windows가 이 상태를 일부러 만들지 못하게 막으므로, 위에 띄운 다른 '항상 위' 창을 보통 창이라고 속여서 확인한다
+other = user32.CreateWindowExW(0x8 | 0x80 | 0x08000000, "STATIC", None, 0x90000000, -30000, -30000, 1, 1,
+                               None, None, None, None)   # 화면 밖의 1픽셀 창이라 눈에 보이지 않는다
+real_is_topmost = win_topmost.is_topmost
+assert win_topmost.is_on_top(hwnd)                    # 위에 다른 '항상 위' 창만 있으면 정상이다
+win_topmost.is_topmost = lambda h: h != other and real_is_topmost(h)
+assert not win_topmost.is_on_top(hwnd), "보통 창 아래에 있는데 알아채지 못함"
+win_topmost.set_topmost(hwnd, True)
+assert win_topmost.is_on_top(hwnd), "보통 창 아래에서 다시 올라오지 못함"
+win_topmost.is_topmost = real_is_topmost
+user32.DestroyWindow(wintypes.HWND(other))
 user32.DestroyWindow(wintypes.HWND(hwnd))
 print("OK")

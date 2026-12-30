@@ -19,19 +19,43 @@ KEEP_AS_IS = 0x1 | 0x2 | 0x10   # 크기와 위치는 그대로, 지금 쓰던 �
 _user32 = ctypes.WinDLL("user32")
 _user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+_user32.IsWindowVisible.argtypes = [wintypes.HWND]
+_EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)   # EnumWindows가 창마다 부를 함수의 모양
 
 
 def is_topmost(hwnd: int) -> bool:
-    """이 창이 Windows에서 실제로 '항상 위' 상태인지."""
+    """이 창에 '항상 위' 표시가 켜져 있는지. 표시만 보는 것이라, 실제로 위에 있는지는 is_on_top으로 확인한다."""
     return bool(_user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
+
+
+def is_on_top(hwnd: int) -> bool:
+    """이 창이 정말로 보통 창들보다 위에 있는지.
+    표시는 켜져 있는데 순서만 보통 창들 아래로 내려가 있던 적이 있다 (2026-12-30, 작업 표시줄도 함께 내려가 있었다)."""
+    if not is_topmost(hwnd):
+        return False
+    below_ordinary = False
+
+    def look(other, _):
+        """맨 위 창부터 차례로 불린다. 우리 창보다 먼저 보통 창이 나오면 순서가 꼬인 것이다. False를 돌려주면 그만 본다."""
+        nonlocal below_ordinary
+        if other == hwnd:
+            return False
+        below_ordinary = bool(_user32.IsWindowVisible(other)) and not is_topmost(other)
+        return not below_ordinary
+
+    _user32.EnumWindows(_EnumProc(look), 0)
+    return not below_ordinary
 
 
 def set_topmost(hwnd: int, on: bool) -> None:
     """'항상 위'를 켜거나 끈다. 이미 원하는 상태면 아무것도 하지 않는다."""
-    if is_topmost(hwnd) == on:
+    if not on:
+        if is_topmost(hwnd):
+            _user32.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, KEEP_AS_IS)
         return
-    # 끌 때: 보통 창 묶음으로 옮기면 끝.
     # 켤 때: 바로 켜라고 하면 Windows가 성공이라고 답하고도 무시할 때가 있다.
-    # 보통 창 맨 앞으로 한 번 옮긴 뒤 켜면 항상 적용됐다.
-    for place in ((HWND_NOTOPMOST, HWND_TOPMOST) if on else (HWND_NOTOPMOST,)):
+    # 그러면 보통 창 맨 앞으로 한 번 옮긴 뒤 다시 켠다. 한 단계마다 정말 위로 갔는지 보고, 됐으면 멈춘다.
+    for place in (HWND_TOPMOST, HWND_NOTOPMOST, HWND_TOPMOST):
+        if is_on_top(hwnd):
+            return
         _user32.SetWindowPos(hwnd, place, 0, 0, 0, 0, KEEP_AS_IS)

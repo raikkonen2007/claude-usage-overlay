@@ -339,7 +339,7 @@ class OverlayView(QWidget):
 
     def _apply_topmost(self):
         """창의 실제 '항상 위' 상태를 핀 버튼(설정)과 같게 맞춘다. 버튼을 누를 때와 1초마다 부르므로,
-        Windows나 다른 프로그램이 '항상 위'를 풀어도 곧 되돌아온다. 테스트처럼 진짜 Windows 창이 아니면 건너뛴다."""
+        Windows나 다른 프로그램이 '항상 위'를 풀거나 창 순서만 아래로 내려도 곧 되돌아온다. 테스트처럼 진짜 Windows 창이 아니면 건너뛴다."""
         if QGuiApplication.platformName() == "windows":
             win_topmost.set_topmost(int(self.winId()), self.vm.settings["topmost"])
 
